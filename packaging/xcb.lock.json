@@ -1,0 +1,70 @@
+{
+  "linux-arm64": {
+    "libxcb-cursor0": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/universe/x/xcb-util-cursor/libxcb-cursor0_0.1.4-1build1_arm64.deb",
+      "sha256:3f46f48bc0ff4fd6cd566541cd047cc9e5c0afd5d4fb24eb4f07e53f1d0e2e50"
+    ],
+    "libxcb-icccm4": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/main/x/xcb-util-wm/libxcb-icccm4_0.4.1-1.1build3_arm64.deb",
+      "sha256:6151a4c23f743685cd124e0a288064c08deeaae865eeb5aa04dfd3f188859351"
+    ],
+    "libxcb-image0": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/main/x/xcb-util-image/libxcb-image0_0.4.0-2build1_arm64.deb",
+      "sha256:b04b31296932a8a0aa331eadd9da0003b0fa59aa60c0cb68fe974e4253eb891c"
+    ],
+    "libxcb-keysyms1": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/main/x/xcb-util-keysyms/libxcb-keysyms1_0.4.0-1build4_arm64.deb",
+      "sha256:77ab9d4bf1c7c84e2e29e5c20de7e44dac023a0c3f6c042f7ef486126f3469c3"
+    ],
+    "libxcb-render-util0": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/main/x/xcb-util-renderutil/libxcb-render-util0_0.3.9-1build4_arm64.deb",
+      "sha256:15352905a205b7adab3d5556c45d9a0f90ffab1fe7f0de8da86d25e643644e34"
+    ],
+    "libxcb-util1": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/main/x/xcb-util/libxcb-util1_0.4.0-1build3_arm64.deb",
+      "sha256:f61e6cc77672ed8694a415a0afd7027f0b5d7db7dee1de86e9e547e56f2aca44"
+    ],
+    "libxcb-xkb1": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxcb/libxcb-xkb1_1.15-1ubuntu2_arm64.deb",
+      "sha256:e559534b89be9518f9eca70c111ace3eb3d21cc37aa5266754873122a8bd8e71"
+    ],
+    "libxkbcommon-x11-0": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/main/libx/libxkbcommon/libxkbcommon-x11-0_1.6.0-1build1_arm64.deb",
+      "sha256:350c788f4d34aee330e2065288d607b356d207f3be4256d95975cf99a5920f2e"
+    ]
+  },
+  "linux-x64": {
+    "libxcb-cursor0": [
+      "https://archive.ubuntu.com/ubuntu/pool/universe/x/xcb-util-cursor/libxcb-cursor0_0.1.4-1build1_amd64.deb",
+      "sha256:137cf52479b5a9d8c5926d70d311af04be41941a32ee777340d704cc458c06d8"
+    ],
+    "libxcb-icccm4": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/x/xcb-util-wm/libxcb-icccm4_0.4.1-1.1build3_amd64.deb",
+      "sha256:9e0e349f3904cd5bc07fea45498c4d03527a5d1178edd78555e84fdbd3793708"
+    ],
+    "libxcb-image0": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/x/xcb-util-image/libxcb-image0_0.4.0-2build1_amd64.deb",
+      "sha256:6af300eeef5523aa0d8dbfab3a23c1fe7006ecc19f8abdc5c636d734d7bb5287"
+    ],
+    "libxcb-keysyms1": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/x/xcb-util-keysyms/libxcb-keysyms1_0.4.0-1build4_amd64.deb",
+      "sha256:6c261aae923175b88a032018c530873ffb40f2bf96b045fdda42bd8bc74cb1c3"
+    ],
+    "libxcb-render-util0": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/x/xcb-util-renderutil/libxcb-render-util0_0.3.9-1build4_amd64.deb",
+      "sha256:95d895ceb921e38e4edd85555b407b1a0564d8ad097ec7566e261764ce27787b"
+    ],
+    "libxcb-util1": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/x/xcb-util/libxcb-util1_0.4.0-1build3_amd64.deb",
+      "sha256:b6ff05729519514bddcbcd460f8be7e55c986daa5a97ecdc612b2815614194ab"
+    ],
+    "libxcb-xkb1": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/libx/libxcb/libxcb-xkb1_1.15-1ubuntu2_amd64.deb",
+      "sha256:53bc0a58834c981fa8ce5c3ab6195387e5c8a417039d82cc7a8b49724fa53228"
+    ],
+    "libxkbcommon-x11-0": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbcommon-x11-0_1.6.0-1build1_amd64.deb",
+      "sha256:3befe840ce612ddfc0998d8610c6eed295726722a78e75cd08520bbd75065a23"
+    ]
+  }
+}

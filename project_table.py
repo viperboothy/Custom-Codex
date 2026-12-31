@@ -1,0 +1,258 @@
+"""Native, keyboard-accessible virtual table for project and queue rows."""
+from appearance import paint
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRect, Qt, Signal
+from PySide6.QtGui import QPen
+from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTableView
+
+from routing import FALLBACKS, PAID_RULES, task_payment
+from ui_parts import MINT, BLUE, AMBER, MUTED, TEXT, RED, API_LABELS, now_text, relative, view_label
+
+COLORS = {"High": AMBER, "Normal": BLUE, "Low": MUTED, "mixed": AMBER, "Done": MINT,
+          "Running": MINT, "Ready": MINT, "Review": AMBER, "Failed": RED, "Waiting": AMBER,
+          "Interrupted": AMBER, "Limit reached": AMBER, "In progress": MINT, "Blocked": RED,
+          "Goals complete": MINT, "Queue complete": MINT, "Checklist complete": MINT}
+
+
+def project_cells(r):
+    count = r["progress"]
+    subtitle = view_label(r["profile"]) + "  ·  " + relative(r["updated"])
+    priority = r["priority"]
+    pay = r["fallback"]
+    status = "Chat in progress" if r.get("directChat") else r["status"]
+    progress = status
+    if count:
+        unit = {
+            "My checklist": "items", "Task plan": "steps", "Latest reply": "items",
+            "Queue tasks": "tasks", "Codex goals": "goals"}.get(count[2], "")
+        progress = f"{count[0]} of {count[1]} " + (unit.rstrip("s") if count[1] == 1 else unit)
+    return [(r["name"], subtitle, TEXT), (progress, status if count else r["next"],
+            COLORS.get(r["status"], TEXT)), (priority.capitalize() or "—", "", COLORS.get(priority, MUTED)),
+            (API_LABELS[pay], "", AMBER if pay in (*PAID_RULES, "mixed") else MUTED)]
+
+
+def queue_cells(job):
+    rule = job["rule"]
+    payment = task_payment(job)
+    policy = rule["fallback"]
+    if payment == "legacy":
+        policy = "never"
+    elif payment == "api_only":
+        policy = "api_only"
+    status = job["state"]
+    source = ("Paid API" if job.get("source") == "api" else "Codex") if status == "Running" else job["reason"]
+    if job.get("chatHold"):
+        source = "Original chat active" if "finish" in job["chatHold"] else "Check original chat"
+    elif job.get("waitForRelease"):
+        source = "Open in Codex"
+    detail = view_label(job["profile"]) + "  ·  " + rule["priority"]
+    subtitle = job.get("linked") or detail
+    hints = []
+    if job.get("linkedChat"):
+        hints.append("Open chat")
+    if job.get("linkedProject"):
+        hints.append("Open project")
+    if hints:
+        subtitle += "\n" + " / ".join(hints) + "  ·  " + detail
+    return [(job["title"], subtitle, TEXT),
+            (status, source if status in ("Running", "Queued", "Waiting", "Ready") else
+             f"{job['runs']} run" + ("s" if job["runs"] != 1 else ""), COLORS.get(status, TEXT)),
+            ("Auto" if job["auto"] else "Manual", API_LABELS[policy], MINT if job["auto"] else BLUE)]
+
+
+class Records(QAbstractTableModel):
+    def __init__(self, parent, projects=True):
+        super().__init__(parent)
+        self.projects = projects
+        self.headers = ["Project", "Progress", "Priority", "Paid API"] if projects else ["Task", "Status", "Start"]
+        self.rows, self.cells = [], []
+
+    def set_rows(self, rows):
+        self.beginResetModel()
+        self.rows = rows
+        self.cells = [(project_cells if self.projects else queue_cells)(r) for r in rows]
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)
+
+    def columnCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.headers)
+
+    def headerData(self, section, direction, role):
+        if direction == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
+            return self.headers[section]
+
+    def in_progress(self, row):
+        data = self.rows[row]
+        return data.get("inProgress", False) if self.projects else data["state"] == "Running"
+
+    def data(self, index, role):
+        if not index.isValid() or not 0 <= index.row() < len(self.rows):
+            return None
+        r = self.rows[index.row()]
+        col = index.column()
+        first, second, color = self.cells[index.row()][col]
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.AccessibleTextRole):
+            lead = ""
+            if role == Qt.ItemDataRole.AccessibleTextRole and col == 0 and self.in_progress(index.row()):
+                lead = "In progress · "
+            return lead + first + (" · " + second if second else "")
+        if role == Qt.ItemDataRole.ToolTipRole:
+            if not self.projects:
+                return "\n".join((r["title"], self.cells[index.row()][0][1], r["folder"], r["reason"]))
+            if col == 0:
+                return "\n".join([r["name"], now_text(r["updated"]), *r["folders"]])
+            if col == 1:
+                return (r["progress"][2] + "\n" if r["progress"] else "") + r["status"] + "\n" + r["next"]
+            if col == 2:
+                return "Change priority for this project"
+            return FALLBACKS.get(r["fallback"], "Review folder permissions") + "\nClick to change"
+        if role == Qt.ItemDataRole.UserRole:
+            return first, second, color
+
+
+class Delegate(QStyledItemDelegate):
+    def paint(self, painter, option, index):
+        data = index.data(Qt.ItemDataRole.UserRole)
+        if not data:
+            return
+        first, second, color = data
+        project = index.model().projects
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        rect = option.rect
+        painter.save()
+        painter.setClipRect(rect)
+        active = index.model().in_progress(index.row())
+        if active:
+            background = "#22415e" if selected else "#1c344f" if hovered else "#172a40"
+        else:
+            background = "#1b3337" if selected else "#1b2837" if hovered else "#141d28"
+        painter.fillRect(rect, paint(background))
+        painter.fillRect(rect.left(), rect.bottom(), rect.width(), 1, paint("#273342"))
+        if (selected or active) and index.column() == 0:
+            painter.fillRect(rect.left(), rect.top(), 4 if active else 3, rect.height() - 1,
+                             paint(BLUE if active else MINT))
+        f = option.font
+        align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+
+        def draw(value, color, area, size, bold=False):
+            f.setPixelSize(size)
+            f.setWeight(f.Weight.DemiBold if bold else f.Weight.Normal)
+            painter.setFont(f)
+            painter.setPen(paint(color))
+            painter.drawText(area, align, painter.fontMetrics().elidedText(value, Qt.TextElideMode.ElideRight,
+                                                                            max(1, area.width())))
+
+        x, y, w = rect.left() + 11, rect.center().y(), rect.width() - 19
+        if active and index.column() == 1:
+            # Keep the status readable beside a project count or the current billing source.
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(paint("#2c4f72"))
+            badge = QRect(x - 2, y - 23, min(w + 3, 104), 23)
+            painter.drawRoundedRect(badge, 6, 6)
+            painter.setBrush(paint("#c2dfff"))
+            painter.drawEllipse(badge.left() + 8, badge.top() + 8, 7, 7)
+            draw("In progress" if project else "Running", "#c2dfff", badge.adjusted(21, 0, -3, 0), 12, True)
+            detail = second
+            if project:
+                detail = first if index.model().rows[index.row()]["progress"] else "Chat active"
+            draw(detail, MUTED, QRect(x, y + 2, w, 20), 11)
+        elif project and index.column() in (2, 3):
+            box = QRect(x - 6, y - 14, w + 6, 29)
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            painter.setPen(paint("#3b525f" if selected else "#334153"))
+            painter.setBrush(paint("#233b41" if selected else "#1b2736"))
+            painter.drawRoundedRect(box, 6, 6)
+            draw(first, color, QRect(x + 1, y - 12, w - 16, 25), 12, True)
+            if first != "—":
+                pos = box.right() - 11
+                painter.setPen(QPen(paint(MUTED), 1.4))
+                painter.drawLine(pos - 3, y - 1, pos, y + 2)
+                painter.drawLine(pos, y + 2, pos + 3, y - 1)
+        elif not project and index.column() == 0 and "\n" in second:
+            context, actions = second.split("\n", 1)
+            draw(first, color, QRect(x, y - 29, w, 20), 13, True)
+            draw(context, MUTED, QRect(x, y - 9, w, 18), 11)
+            draw(actions, MINT, QRect(x, y + 9, w, 18), 11)
+        else:
+            draw(first, color, QRect(x, y - 20, w, 21), 13, True)
+            draw(second, MUTED, QRect(x, y + 2, w, 20), 11)
+        if option.state & QStyle.StateFlag.State_HasFocus:
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(paint("#416864"))
+            painter.drawRect(rect.adjusted(1, 1, -1, -2))
+        painter.restore()
+
+
+class Table(QTableView):
+    chosen = Signal(object)
+    click_cell = Signal(object, int)
+
+    def __init__(self, projects=True):
+        super().__init__()
+        self.projects = projects
+        self.setAccessibleName("Projects" if projects else "Task queue")
+        self.records = Records(self, projects)
+        self.setModel(self.records)
+        self.setItemDelegate(Delegate(self))
+        self.setShowGrid(False)
+        self.setWordWrap(False)
+        self.setMouseTracking(True)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.verticalHeader().hide()
+        self.verticalHeader().setDefaultSectionSize(61 if projects else 67)
+        header = self.horizontalHeader()
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setMinimumSectionSize(48)
+        header.setHighlightSections(False)
+        self.setColumnWidth(1, 148)
+        self.setColumnWidth(2, 101)
+        if projects:
+            self.setColumnWidth(3, 116)
+        self.clicked.connect(self.hit)
+        self.selectionModel().currentRowChanged.connect(lambda *_: self.chosen.emit(self.current()))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        width = self.viewport().width()
+        self.setColumnWidth(1, max(123, min(204, int(width * (0.27 if self.projects else 0.32)))))
+        if self.projects:
+            self.setColumnWidth(2, 100 if width >= 635 else 90)
+            self.setColumnWidth(3, 123 if width >= 635 else 110)
+        else:
+            self.setColumnWidth(2, 97)
+
+    def hit(self, index):
+        if index.isValid():
+            self.click_cell.emit(self.records.rows[index.row()], index.column())
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return, Qt.Key.Key_Space):
+            self.hit(self.currentIndex())
+        else:
+            super().keyPressEvent(event)
+
+    def current(self):
+        i = self.currentIndex().row()
+        return self.records.rows[i] if 0 <= i < len(self.records.rows) else None
+
+    def update_rows(self, rows, prefer=None):
+        key = "key" if self.projects else "id"
+        old = prefer or (self.current() or {}).get(key)
+        pos = self.verticalScrollBar().value()
+        self.blockSignals(True)
+        self.records.set_rows(rows)
+        if rows:
+            index = next((i for i, r in enumerate(rows) if r[key] == old), 0)
+            self.selectRow(index)
+            if not prefer:
+                self.verticalScrollBar().setValue(pos)
+        self.blockSignals(False)
+        self.chosen.emit(self.current())

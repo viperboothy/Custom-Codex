@@ -1,0 +1,112 @@
+{
+  "browser": {
+    "gcc-12-base": [
+      "https://deb.debian.org/debian/pool/main/g/gcc-12/gcc-12-base_12.2.0-14+deb12u1_amd64.deb",
+      "sha256:1896a2aacf4ad681ff5eacc24a5b0ca4d5d9c9b9c9e4b6de5197bc1e116ea619"
+    ],
+    "libatomic1": [
+      "https://deb.debian.org/debian/pool/main/g/gcc-12/libatomic1_12.2.0-14+deb12u1_amd64.deb",
+      "sha256:fbd4e154a6b444229ea002cc209df099209c0adc09102e5fd21239a3d2b55e2d"
+    ],
+    "libminizip1t64": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/universe/z/zlib/libminizip1t64_1.3.dfsg-3.1ubuntu2_arm64.deb",
+      "sha256:1d76d40ef8319bb09f64f4c993982c55b5da8d5d479ccaa928c87b3140eb2ca9"
+    ],
+    "libsnappy1v5": [
+      "https://ports.ubuntu.com/ubuntu-ports/pool/main/s/snappy/libsnappy1v5_1.1.10-1build1_arm64.deb",
+      "sha256:5ec333edcfe04b83e11be0d08520b119b3a2e3809551af14fdb46b1521e776a4"
+    ]
+  },
+  "source": {
+    "gcc-12_12.2.0-14+deb12u1.debian.tar.xz": [
+      "https://deb.debian.org/debian/pool/main/g/gcc-12/gcc-12_12.2.0-14+deb12u1.debian.tar.xz",
+      "sha256:59f7f7763a0c355e3f27ff9e7ac80d06382b29939361a87e7b139226bfe7402e"
+    ],
+    "gcc-12_12.2.0-14+deb12u1.dsc": [
+      "https://deb.debian.org/debian/pool/main/g/gcc-12/gcc-12_12.2.0-14+deb12u1.dsc",
+      "sha256:3aed0b189189c744dc9f4b74798a51d3e512ea85e492568db788a927c88e20ba"
+    ],
+    "gcc-12_12.2.0.orig.tar.gz": [
+      "https://deb.debian.org/debian/pool/main/g/gcc-12/gcc-12_12.2.0.orig.tar.gz",
+      "sha256:b8298be16aeeb96a889c6afed0a8e2241b47452e89cc81fe65ea849d5c740fcb"
+    ],
+    "libsecret_0.21.4-1build3.debian.tar.xz": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsecret/libsecret_0.21.4-1build3.debian.tar.xz",
+      "sha256:0744496f6cd4849c6ed67ff2369dc09024d431382e09c4a0c24134ef464c6a94"
+    ],
+    "libsecret_0.21.4-1build3.dsc": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsecret/libsecret_0.21.4-1build3.dsc",
+      "sha256:0b85100e69af5e446d7373ea489ab78b15d8679a6f0d0ec9dbb93bfc68dc5bf9"
+    ],
+    "libsecret_0.21.4.orig.tar.xz": [
+      "https://archive.ubuntu.com/ubuntu/pool/main/libs/libsecret/libsecret_0.21.4.orig.tar.xz",
+      "sha256:163d08d783be6d4ab9a979ceb5a4fecbc1d9660d3c34168c581301cd53912b20"
+    ],
+    "pyside-setup-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.10.3-src/pyside-setup-everywhere-src-6.10.3.tar.xz",
+      "sha256:2c7462fe0cecb5b8ac0a3d92014b8d0b88bd4d9f8646709dab5286d9416f45bc"
+    ],
+    "qtbase-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtbase-everywhere-src-6.10.3.tar.xz",
+      "sha256:383dc907816338f0cba72088a524c07458dfc69ce684ca9132fcc4fe91c24b0b"
+    ],
+    "qtdeclarative-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtdeclarative-everywhere-src-6.10.3.tar.xz",
+      "sha256:dadf80d43b8e08ca63aa65d46859a42b920a7777cf7e0ecfcb4c4537f9e65c76"
+    ],
+    "qtimageformats-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtimageformats-everywhere-src-6.10.3.tar.xz",
+      "sha256:84605dd91037482b5b7c7ecc5c27aee8acc1cd7f1fe77bc564777ddf365d7d28"
+    ],
+    "qtpositioning-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtpositioning-everywhere-src-6.10.3.tar.xz",
+      "sha256:64cf6c5d1137378ec6a276d3f6e5be7b9d299436d66cea36ebd31035314287a2"
+    ],
+    "qtsvg-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtsvg-everywhere-src-6.10.3.tar.xz",
+      "sha256:b3223fe005f6a4c7f21f34e4ee6ce0094737cff9503ba15bbb171ac18794f76d"
+    ],
+    "qtwayland-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtwayland-everywhere-src-6.10.3.tar.xz",
+      "sha256:2e93322a86b562113cfa3a5f0aa8b1e4e185d6284af49b529578d27d52ca85d3"
+    ],
+    "qtwebchannel-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtwebchannel-everywhere-src-6.10.3.tar.xz",
+      "sha256:9797953a17220b24f531ef09d3f49aa69add369aa6c32b5b2e07f2916a8129b5"
+    ],
+    "qtwebengine-everywhere-src-6.10.3.tar.xz": [
+      "https://download.qt.io/archive/qt/6.10/6.10.3/submodules/qtwebengine-everywhere-src-6.10.3.tar.xz",
+      "sha256:07c95f81d64391b3dd5b0edce7fc7eb2e8d39844e4904f82ae53f5533f4cf043"
+    ]
+  },
+  "text": {
+    "Chromium-LICENSE.txt": [
+      "https://raw.githubusercontent.com/qt/qtwebengine-chromium/134-based/chromium/LICENSE",
+      "sha256:368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b"
+    ],
+    "Codex-LICENSE.txt": [
+      "https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/LICENSE",
+      "sha256:d17f227e4df5da1600391338865ce0f3055211760a36688f816941d58232d8dc"
+    ],
+    "Codex-NOTICE.txt": [
+      "https://raw.githubusercontent.com/openai/codex/rust-v0.180.0/NOTICE",
+      "sha256:9d71575ecfd9a843fc1677b0efb08053c6ba9fd686a0de1a6f5382fd3c220915"
+    ],
+    "Qt-GPL-3.0.txt": [
+      "https://raw.githubusercontent.com/qt/qtbase/v6.10.3/LICENSES/GPL-3.0-only.txt",
+      "sha256:8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    ],
+    "Qt-LGPL-3.0.txt": [
+      "https://raw.githubusercontent.com/qt/qtbase/v6.10.3/LICENSES/LGPL-3.0-only.txt",
+      "sha256:da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"
+    ],
+    "bubblewrap-COPYING.txt": [
+      "https://raw.githubusercontent.com/containers/bubblewrap/v0.11.0/COPYING",
+      "sha256:b7993225104d90ddd8024fd838faf300bea5e83d91203eab98e29512acebd69c"
+    ],
+    "ripgrep-LICENSE-MIT.txt": [
+      "https://raw.githubusercontent.com/BurntSushi/ripgrep/15.1.0/LICENSE-MIT",
+      "sha256:0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "linux-x64": [
+    "https://archive.ubuntu.com/ubuntu/pool/universe/f/flite/libflite1_2.2-6build3_amd64.deb",
+    "sha256:367f1d0da5cd38759a0515eafc27aa133b2d7bf99308cac34831df0212e96b75"
+  ],
+  "linux-arm64": [
+    "https://mirrors.mit.edu/ubuntu-ports/pool/universe/f/flite/libflite1_2.2-6build3_arm64.deb",
+    "sha256:d792b1148cb4fa09946dfb32c502df80bdaa7c77662a3a8f57e1f999a5bd16d3"
+  ]
+}

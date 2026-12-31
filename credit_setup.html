@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up the credit reader · Custom Codex</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#81e7c8;--ink:#ecf3fa;--muted:#acbcd1;--line:#304155}
+body{font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:#0e131b;margin:0}
+main{max-width:734px;margin:auto;padding:clamp(20px,6vh,66px) 20px 36px}
+header,.actions,.tabs,.step,.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{font-size:16px;font-weight:660;margin-bottom:24px}
+.mark{font:bold 19px/32px monospace;background:#25413c;color:var(--mint);width:34px;height:34px;border-radius:10px;text-align:center}
+#expiry{margin-left:auto;font:500 13px system-ui;color:var(--muted)}
+h1{font-size:clamp(26px,5vw,34px);letter-spacing:-.035em;line-height:1.18;margin:0 0 10px}
+h2{font-size:19px;margin:0}h3,summary{font-size:16px;line-height:1.4;margin:0;font-weight:620}
+p{color:var(--muted);margin:6px 0 12px}strong,b{color:var(--ink)}
+section{background:#161f2b;border:1px solid var(--line);border-radius:16px;margin:21px 0 14px;overflow:hidden}
+.tabs{gap:6px;padding:14px 18px;background:#141c27;border-bottom:1px solid var(--line)}
+a,code{color:var(--mint)}summary{cursor:pointer;color:#bdd3ee;font-size:14px}
+.step{align-items:flex-start;flex-wrap:nowrap;padding:18px 20px;gap:15px}
+.step+.step,.bottom{border-top:1px solid var(--line)}
+.step>div{min-width:0;flex:1}.step p,#status,details{font-size:14px}
+.n{display:inline-grid;place-items:center;color:var(--mint);background:#213d39;height:26px;width:26px;border-radius:50%;font-weight:660;font-size:14px}
+a.action,button{display:inline-block;text-decoration:none;cursor:pointer;font:600 14px/1.4 system-ui;padding:9px 14px;border-radius:8px;background:#202c3b;color:var(--ink);border:1px solid #35455b}
+a.action:hover,button:hover{background:#30445a}
+a.main,button.main{background:var(--mint);color:#102622;border-color:var(--mint)}
+a.main:hover,button.main:hover{background:#a1f3da}
+button:disabled{background:#35455b;color:#c2d1df;cursor:default;border-color:transparent}
+.tabs button{background:transparent;border-color:transparent;padding:7px 12px;color:#bacbde}
+.tabs button[aria-pressed="true"]{background:#203d39;color:var(--mint);border-color:#375e56}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #95b9ff;outline-offset:3px}
+details{padding-top:12px}code{overflow-wrap:anywhere}
+small,.bottom{display:block;font-size:13px;line-height:1.55;color:var(--muted)}
+.bottom{padding:14px 20px}
+#pair{padding:22px;border-color:#3e7665}#pair h2,#notice{color:var(--mint)}
+#pair p{margin:10px 0 15px}
+#notice{font-size:14px;margin:0 0 10px}
+textarea{display:block;width:100%;max-height:120px;background:#101721;color:var(--ink);border:1px solid var(--line);padding:12px;border-radius:8px}
+#expired{padding:20px;border-color:#765534}#expired p,.step p:last-child{margin-bottom:0}
+[hidden]{display:none!important}
+@media(max-width:490px){main{padding:20px 14px}.step{padding:16px 13px;gap:10px}.tabs{padding:10px}.tabs button{padding:7px 9px}.bottom{padding:12px}.actions{gap:8px}header{gap:8px}}
+</style>
+<script defer src="/custom-codex-credit/guide.js"></script>
+</head><body>
+<main>
+<header><span class="mark" aria-hidden="true">C›</span>Custom Codex <span id="expiry">Private setup · This PC</span></header>
+<h1>Set up the credit reader</h1>
+<p>Show your API credit balance in Custom Codex. Install once in the browser you use for OpenAI Billing. No Admin key needed.</p>
+<noscript>Enable JavaScript for this local setup page, then reload.</noscript>
+<section id="installer">
+<div class="tabs" role="group" aria-label="Choose browser">
+<button data-browser="firefox" aria-pressed="true">Firefox</button>
+<button data-browser="chrome" aria-pressed="false">Chrome</button>
+<button data-browser="edge" aria-pressed="false">Edge</button>
+</div>
+<div id="firefox">
+<div class="step"><span class="n">1</span><div>
+<h3>Get Violentmonkey if you don’t have it</h3>
+<p>This Firefox add-on installs the reader. It requests access to all websites. Install it only if you trust it. Already installed? Go straight to step 2.</p>
+<a class="action" id="manager" href="https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/" target="_blank" rel="noreferrer noopener">Get Firefox add-on ↗</a>
+</div></div>
+<div class="step"><span class="n">2</span><div>
+<h3>Install the reader from this PC</h3>
+<p>Confirm in Violentmonkey. Allow the connection to <code>127.0.0.1</code> if prompted, then come back here.</p>
+<a class="action main" id="install" href="/custom-codex-credit/reader.user.js" target="_blank" rel="noopener noreferrer">Install reader ↗</a>
+<details><summary>Seeing code or a download instead?</summary>
+<p>Check that Violentmonkey is enabled. You can also copy the reader, create a new script in Violentmonkey, replace its contents and save.</p>
+<div class="actions"><button id="script">Copy reader code</button><button id="link">Copy install link</button></div></details>
+</div></div>
+</div>
+<div id="chromium" hidden>
+<div class="step"><span class="n">1</span><div>
+<h3>Open extensions in a new tab</h3>
+<p>Paste <code id="extensions">chrome://extensions</code> into the address bar. Turn on <strong>Developer mode</strong>. Keep this setup tab open.</p>
+<button id="address">Copy extensions address</button>
+</div></div>
+<div class="step"><span class="n">2</span><div>
+<h3>Load the reader from this PC</h3>
+<p>Copy the folder path below, choose <strong>Load unpacked</strong> in Extensions and paste the path into the folder picker. Select the whole <strong>Custom Codex Credit</strong> folder.</p>
+<button id="folder" class="main">Copy reader folder path</button>
+<details><summary>Help finding the folder</summary>
+<p>On Linux, press Ctrl + L in the folder picker. On macOS, press ⇧ + ⌘ + G. On Windows, paste the path in the address bar and press Enter. You can also use <b>Extension folder</b> in the desktop app.</p></details>
+</div></div>
+</div>
+<div class="step"><span class="n">3</span><div>
+<h3>Connect this browser</h3>
+<p>Return to this tab after installing. We’ll check for the reader automatically.</p>
+<button id="recheck">Check again</button>
+</div></div>
+</section>
+<section id="pair" hidden aria-live="polite">
+<h2 id="title">Connect this browser</h2>
+<p id="status"></p><button id="connect" class="main" disabled>Waiting for the reader</button>
+<p>In Billing, sign in and check the organization. Select <b>Use this balance</b>. After the first reading, choose <b>API Credit → Sync</b> in Custom Codex to set up updates with Billing closed.</p>
+</section>
+<section id="expired" hidden role="alert"><h2>Reopen setup in Custom Codex</h2>
+<p>Check the connection in <b>API Credit</b>. If you still need to connect, choose <b>Set up reader</b> or <b>Reopen setup</b>. Use the new tab it opens.</p></section>
+<div aria-live="polite"><p id="notice"></p></div>
+<textarea hidden readonly id="manual" aria-label="Select and copy manually"></textarea>
+<small>The reader shares the displayed USD balance and connection status with this computer. While open, the sync tab refreshes about every 15 minutes. Optional temporary checks close their own tab after a successful reading. Disconnect in API Credit. Keep this setup link private.</small>
+</main></body></html>

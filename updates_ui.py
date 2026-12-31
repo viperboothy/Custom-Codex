@@ -1,0 +1,251 @@
+"""Signed releases from a selected folder or GitHub, automatic checks and rollback."""
+import threading
+
+from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtWidgets import QCheckBox, QFileDialog
+
+from chat_tools_ui import TaskDialog
+from codex_bridge import daemon
+from locations import BUNDLE, HOME, VERSION
+from ui_parts import Combo, ReadDialog, button, label, line, message, row
+import github_updates as releases
+from updates import BASE_VERSION, STARTUP_NOTICE, updater
+
+_guard = threading.RLock()
+
+
+class UpdateMonitor(QObject):
+    detected = Signal(str)
+
+    def __init__(self, host):
+        super().__init__(host)
+        self.running = False
+        self.timer = QTimer(self)
+        self.timer.setInterval(2 * 60 * 60 * 1000)
+        self.timer.timeout.connect(self.check)
+        self.detected.connect(self.notice)
+        self.host = host
+        if BUNDLE:
+            self.timer.start()
+            QTimer.singleShot(1800, self, self.check)
+
+    def notice(self, text):
+        self.running = False
+        if text and not self.host.ending:
+            if self.host.hosted:
+                self.host.hosted.note(text)
+            self.host.alert.emit("Custom Codex updates", text)
+
+    def check(self):
+        if self.running or self.host.ending:
+            return
+        client = updater()
+        source = releases.settings(client)
+        if not source.auto:
+            return
+        self.running = True
+        def worker():
+            text = ""
+            try:
+                ws = self.host.ws
+                notify_only = source.mode == "github" and (
+                    not source.prepare or not ws or ws.active or ws.media or ws.approvals)
+                result = releases.check(client, source, notify_only=bool(notify_only))
+                release = result.release
+                with _guard:
+                    if (release and not self.host.ending and releases.settings(client) == source
+                            and client.staged() != release):
+                        if (result.data and ws and ws is self.host.ws and not ws.active
+                                and not ws.media and not ws.approvals):
+                            import recovery
+                            recovery.prepare(ws, client, result.data, automatic=True)
+                            text = f"Version {release} is ready. Review your queue on the next launch."
+                        else:
+                            text = (f"GitHub lists version {release}. Open Settings → Application updates to verify it."
+                                    if not result.data else
+                                    f"Version {release} is available. Open Settings → Application updates to review it.")
+            except (OSError, ValueError):
+                pass  # Offline or invalid sources must not disturb ongoing work.
+            try:
+                self.detected.emit(text)
+            except RuntimeError:
+                pass
+        daemon(worker)
+
+
+class UpdateDialog(TaskDialog):
+    def __init__(self, home):
+        super().__init__(home, "Application updates", 580, action="Save settings")
+        self.client = updater()
+        self.hint(f"Running Custom Codex {VERSION}  ·  Original download {BASE_VERSION}")
+        saved = releases.settings(self.client)
+        self.source = Combo("Update source", [("folder", "Local folder"), ("github", "GitHub Releases")],
+                            saved.mode)
+        self.channel = Combo("Release channel", [("stable", "Stable only"),
+                             ("prerelease", "Stable + prereleases")], saved.channel)
+        self.channel_label = label("Channel", "subhead")
+        self.body.addLayout(row(label("Source", "subhead"), (self.source, 1),
+                                self.channel_label, (self.channel, 1)))
+        self.folder = line("Folder containing signed updates")
+        self.folder.setText(saved.folder)
+        self.browse = button("Browse…", self.choose, "compact")
+        self.repository = line("owner/repository or https://github.com/owner/repository")
+        self.repository.setAccessibleName("Public GitHub repository")
+        self.repository.setMaxLength(256)
+        self.repository.setText(saved.repo)
+        self.body.addLayout(row((self.folder, 1), self.browse, (self.repository, 1)))
+        self.info = self.hint("")
+        self.auto = QCheckBox()
+        self.auto.setChecked(saved.auto)
+        self.body.addWidget(self.auto)
+        self.prepare = QCheckBox("Also prepare verified updates when idle for the next launch")
+        self.prepare.setChecked(saved.prepare)
+        self.body.addWidget(self.prepare)
+        self.hint("Automatic checks run on launch and every two hours. A prepared update holds the queue "
+                  "for review on the next launch. Runtime changes require a full download.")
+        self.status = self.hint(STARTUP_NOTICE or self.state_text())
+        self.check_btn = button("Check now", self.check, "compact")
+        self.notes = button("Release notes…", self.show_notes, "link")
+        self.notes.hide()
+        self.rollback = button("Use original version", self.revert, "remove")
+        self.copies = button("Queue recovery…", self.open_recovery, "compact")
+        self.body.addLayout(row(self.check_btn, self.notes, 1, self.copies, self.rollback, gap=6))
+        self.rollback.setEnabled(self.client.ready.exists())
+        self.change, self.release_notes = None, ""
+        self.source.currentIndexChanged.connect(self.change_source)
+        self.channel.currentIndexChanged.connect(self.clear_result)
+        self.folder.textChanged.connect(self.clear_result)
+        self.repository.textChanged.connect(self.clear_result)
+        self.auto.toggled.connect(self.auto_changed)
+        self.update_source()
+
+    def github(self):
+        return self.source.currentData() == "github"
+
+    def options(self):
+        return releases.Source(mode=self.source.currentData(), folder=self.folder.text().strip(),
+                               repo=self.repository.text().strip(), channel=self.channel.currentData(),
+                               auto=self.auto.isChecked(), prepare=self.prepare.isChecked())
+
+    def change_source(self, *_):
+        # Consent for background checks belongs to the selected source.
+        self.auto.setChecked(False)
+        self.prepare.setChecked(False)
+        self.clear_result()
+        self.update_source()
+
+    def update_source(self):
+        github = self.github()
+        for widget in (self.repository, self.channel_label, self.channel):
+            widget.setVisible(github)
+        for widget in (self.folder, self.browse):
+            widget.setVisible(not github)
+        self.info.setText(
+            "Use a public GitHub repository. Check now downloads and verifies the signed update ZIP. "
+            "Save settings to remember this source." if github else
+            "Choose a local or synced folder containing signed Custom Codex update ZIPs. Leave the ZIPs intact.")
+        self.auto.setText("Check GitHub automatically and notify me" if github else
+                          "Automatically check and prepare signed updates when idle")
+        self.auto_changed()
+
+    def auto_changed(self, *_):
+        enabled = self.github() and self.auto.isChecked()
+        self.prepare.setVisible(enabled)
+        if not enabled:
+            self.prepare.setChecked(False)
+
+    def show_notes(self):
+        if self.release_notes:
+            ReadDialog(self, "GitHub release notes", self.release_notes).exec()
+
+    def open_recovery(self):
+        from recovery_ui import RecoveryCopies
+        self.home.dialog(RecoveryCopies)
+
+    def clear_result(self, *_):
+        self.change, self.release_notes = None, ""
+        self.notes.hide()
+        self.error.hide()
+        self.status.setText("Choose Check now to verify updates from this source.")
+        self.check_btn.setText("Check now")
+
+    def state_text(self):
+        try:
+            staged = self.client.staged()
+            if staged and staged != VERSION:
+                return "Version " + staged + " will run after you quit and reopen the app."
+        except (OSError, ValueError):
+            return "An update could not be verified. The original download is available."
+        return "No pending update."
+
+    def choose(self):
+        folder = QFileDialog.getExistingDirectory(self, "Select update folder", self.folder.text() or str(HOME))
+        if folder:
+            self.folder.setText(folder)
+
+    def set_busy(self, busy):
+        for control in (self.folder, self.browse, self.source, self.repository, self.channel, self.notes,
+                        self.auto, self.prepare, self.check_btn, self.save_btn, self.copies):
+            control.setEnabled(not busy)
+        self.rollback.setEnabled(not busy and self.client.ready.exists())
+        checking = "Checking GitHub Releases and verifying the signature…" if self.github() else "Checking signatures…"
+        self.status.setText(checking if busy else self.state_text())
+
+    def apply(self):
+        with _guard:
+            self.options().save(self.client)
+        monitor = getattr(self.home.host, "updates", None)
+        if monitor and self.auto.isChecked():
+            monitor.check()
+
+    def check(self):
+        if self.change:
+            try:
+                from recovery_ui import UpdateSafely
+                box = UpdateSafely(self.home, self.client, self.change)
+                box.exec()
+                if box.prepared:
+                    self.clear_result()
+                    self.status.setText(self.state_text())
+                    self.rollback.setEnabled(True)
+                box.deleteLater()
+            except (OSError, ValueError) as exc:
+                self.fail(exc)
+            return
+        source = self.options()
+        self.work(lambda: releases.check(self.client, source), lambda result: self.result_found(source, result))
+
+    def result_found(self, source, result):
+        if source != self.options():
+            self.clear_result()
+            return
+        if result.release and result.data:
+            self.change = result.data
+            self.release_notes = result.notes
+            self.notes.setVisible(bool(result.notes))
+            self.status.setText(f"Verified version {result.release}. Choose Update safely to prepare it.")
+            self.check_btn.setText("Update safely…")
+        else:
+            self.status.setText(result.message)
+
+    def revert(self):
+        if message(self, "Return to the original download?", "This removes the staged update and disables "
+                   "automatic updates. Your account and projects are kept.", "Use original"):
+            try:
+                if self.ws.active or self.ws.media or self.ws.deleting:
+                    raise ValueError("Finish active work before rolling back.")
+                import recovery
+                recovery.snapshot(self.ws, "Before returning to original version")
+                with _guard:
+                    self.client.revert()
+                    recovery.marker(self.ws.file).unlink(missing_ok=True)
+                self.folder.clear()
+                self.repository.clear()
+                self.source.select("folder")
+                self.channel.select("stable")
+                self.auto.setChecked(False)
+                self.clear_result()
+                self.rollback.setEnabled(False)
+                self.status.setText("Quit and reopen to use the original installation.")
+            except (OSError, ValueError) as exc:
+                self.fail(exc)

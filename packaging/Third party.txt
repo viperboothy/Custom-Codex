@@ -1,0 +1,74 @@
+Custom Codex 3.0.2 is an independent desktop client. These components
+retain their upstream licenses and ownership.
+
+• OpenAI Codex CLI 0.180.0. The standard command-line binaries come from
+  @openai/codex. See Codex-LICENSE.txt and Codex-NOTICE.txt. Ripgrep
+  and, on Linux, bubblewrap are packaged with the Codex CLI. The optional
+  voice subsystem is excluded. Sources and upstream notices are at
+  https://github.com/openai/codex/tree/rust-v0.180.0
+
+• CPython 3.12.16. The relocatable runtime comes from Astral's
+  python-build-standalone distribution 20261215. See runtime/LICENSE.txt
+  or runtime/lib/python3.12/LICENSE.txt. Source and distribution details
+  https://github.com/astral-sh/python-build-standalone/releases/tag/20261215
+  https://www.python.org/downloads/source/
+
+• Qt, PySide6 Essentials and Addons, and Shiboken 6.10.3 use unmodified
+  dynamically loaded libraries under the GNU Lesser General Public
+  License version 3. The license and GPL version 3 text accompany this
+  notice. The optional commercial license is not required for this build.
+  The libraries can be replaced with compatible builds in the runtime
+  site-packages directory. Modification, replacement and debugging of
+  these LGPL components are permitted. Keep the application files and
+  libraries separate. For a modified macOS bundle, use your own signing
+  identity when building a distributable application.
+  The companion download Custom-Codex-3.0.2-Qt-sources.zip contains the
+  matching upstream Qt and Qt for Python sources. Offer that archive and
+  the source links alongside these desktop downloads. See also
+  https://doc.qt.io/qtforpython-6/licenses.html
+  https://download.qt.io/archive/qt/6.10/6.10.3/submodules/
+  https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.10.3-src/
+
+• Browser preview uses Qt WebEngine, including Chromium 134, and Qt
+  components including WebChannel, Positioning, QML and Quick. See
+  Chromium-LICENSE.txt and QtWebEngine-third-party.txt for additional
+  terms and credits. On Windows ARM64 the x64 preview runtime uses
+  the same CPython, PySide6 and Qt versions and licenses as above.
+  https://doc.qt.io/qt-6/qtwebengine-licensing.html
+
+• certifi and its Mozilla CA bundle are under MPL 2.0. Windows comtypes
+  uses its upstream MIT license. See the corresponding dist-info folders
+  under runtime/Lib/site-packages or runtime/lib/python3.12/site-packages.
+  https://pypi.org/project/certifi/
+  https://pypi.org/project/comtypes/1.5.1/
+
+• The Linux archive includes small X11 support libraries from Ubuntu
+  24.04. Their copyright and license files accompany this notice.
+  On x64, the browser also uses Debian 12 libatomic1 from GCC 12.
+  See libatomic.txt and the GCC sources in the Qt sources archive.
+  On ARM64, see libminizip.txt and libsnappy.txt for the Ubuntu 24.04
+  libminizip1t64 and libsnappy1v5 libraries.
+
+• Linux uses the desktop Secret Service. If the system libsecret is
+  unavailable, the app can dynamically load the unmodified Ubuntu
+  libsecret 0.21.4-1build3 library from Resources/keyring. The library
+  may be replaced with a compatible build. See libsecret.txt and
+  libsecret-LGPL-2.1.txt. Its source archive, Debian packaging and
+  source description accompany the Qt sources in the source download.
+  https://archive.ubuntu.com/ubuntu/pool/main/libs/libsecret/
+
+• pypdf 7.4.2 reads PDF text. miniaudio 1.73 supplies audio device
+  bindings. PyNaCl 1.6.2 includes libsodium for update verification
+  and encrypted sync. cffi 2.1.1 and pycparser 3.12 support the
+  native modules. Licenses ship in their respective dist-info folders
+  under the runtime's site-packages directory.
+  https://pypi.org/project/pypdf/7.4.2/
+  https://pypi.org/project/miniaudio/1.73/
+  https://pypi.org/project/PyNaCl/1.6.2/
+  https://pypi.org/project/cffi/2.1.1/
+  https://pypi.org/project/pycparser/3.12/
+
+• On Linux, the English speech voice uses unmodified Flite libraries
+  from Ubuntu 24.04 libflite1 2.2-6build3. See flite.txt for their
+  authors, copyright and license terms.
+  https://archive.ubuntu.com/ubuntu/pool/universe/f/flite/

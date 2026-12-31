@@ -1,0 +1,474 @@
+Custom Codex 3.0.2  |  Desktop preview
+
+Open the app
+  • Windows. Extract the complete ZIP, then open Custom Codex.exe.
+  • macOS. Extract the ZIP and move Custom Codex.app into Applications.
+  • Linux. Extract the tar.gz, then open the executable named Custom Codex.
+
+Keep the Resources folder with the launcher. No separate Python, Qt or
+Codex installation is needed for the main window. Use your own OS account.
+These are unsigned preview builds. Your OS or administrator may restrict
+opening unsigned software. No administrative access is required by the launcher.
+
+New in 3.0.2
+  • Queue > Assign project assigns the task and its conversation together.
+    A new chat joins when Codex creates it. For an existing queue, the
+    first launch keeps manual chat choices and links unambiguous tasks.
+    Cross-profile links stay local. The original folder, checklist,
+    permissions and billing rules remain in force.
+  • Queue > Open chat shows a running reply as text arrives. Your draft
+    and scroll position stay in place. With local sync enabled, Chat
+    checks for replies saved by another local window every 1–3 seconds.
+
+Set a maximum for one task
+  • Select Task limits next to Queue task or in New project. For a saved
+    task use Queue > Limits or Task settings > Task limits. Saving applies
+    limits immediately. Zero means no limit. Totals carry across turns,
+    retries and restarts. A duplicate starts with new counters.
+  • Choose Codex percentage points, tokens, paid API dollars or any mix.
+    A drop from 80% to 75% uses 5 points. The largest cumulative drop
+    across Codex windows counts. Activity elsewhere on your account can
+    affect this estimate. Percentage tracking starts with this version.
+    Previously recorded tokens and paid costs still count.
+  • The first limit reached pauses the task for review, including ongoing
+    checklists. A Codex task limit blocks paid fallback. Your personal
+    reserve and folder and account rules still apply.
+  • In Queue choose Review limits, adjust the limit and save. Choose
+    Run once when ready. If the final reply finished at the same time,
+    accept the result without repeating the task.
+  • Codex reports token usage. Paid API costs use configured text rates.
+    Readings can be late, incomplete or rounded. Work in progress can
+    exceed a limit. This cannot enforce a provider billing ceiling.
+    Use Monitor > Report > Confirm cost to reconcile incomplete API use.
+
+Quick tour of 3.0
+  • Click Running to jump to the current task. Queue > Task settings
+    lets you save changes for its next turn. Choose More > Pause after
+    this turn for a clean break. Pause now can leave partial changes.
+  • Queue > Open chat copies the task's model, effort, compatible
+    allowance and one-message checks. Chat > Queue settings compares
+    them and can reapply them. It leaves your draft unsent.
+  • Review an eligible outside-sandbox command. Allow once is the
+    default. You can remember that exact command, location and access
+    for this run or project. Scripts may change. Only remember trusted
+    commands. Stop all disables saved commands and keeps saved keys.
+  • Open Approvals to review requests, set a folder timeout, select
+    Wait for me, revoke saved commands and see the decision history.
+    Desktop actions and payments use separate permissions.
+  • Choose Monitor to see active work, waiting time, project reports,
+    resource use, notifications and private diagnostics. Review reports
+    before sharing them. They may include project paths and activity.
+  • In Task settings, Checks can require a matching successful command
+    after reported file edits. Dependencies wait for other tasks.
+    Unattended enables automatic work and checkpoints. Review repair,
+    inactivity and task cost limits. A paid turn can exceed a limit.
+  • New project includes editable templates. Project health > Milestones
+    stores release notes, review checkboxes and shared folder instructions.
+    These instructions are included in future requests from that folder.
+
+Appearance
+Use Theme at sign-in, Account > Appearance or Settings > Appearance.
+Choose Dark, Light or Follow system. Dark is the default. The app saves
+your choice on this computer, including for its browser controls.
+
+Check a website
+Use the complete 3.0.2 download to get the browser engine. The small
+signed update cannot install it. On Windows ARM64, preview requires
+Windows 11 with x64 emulation. The browser needs a working sandbox.
+
+In Projects, choose Browser preview. Open a local HTML page and select
+Verify all sizes for desktop, tablet and phone. Edit test saves up to
+15 actions using CSS selectors. Use fictional data. Compare shows two
+saved captures side by side. Accessibility notes about labels, keyboard
+order and contrast still need human review. Use physical devices too.
+
+For a trusted local app, open Project health > Local server. Connect to
+127.0.0.1 or review a Vite, Next.js or Create React App startup command.
+Install Node and the project's dependencies first. Running project code
+can change files and access the network. Closing preview stops a server
+you started there. Keep it open for queued work using the same port.
+The browser limits external resources. Reload after editing a server app.
+
+Chat > Website adds checks or a source checkpoint for the next send.
+In Queue or the new project wizard, choose Browser check and Page to
+require a passing result after each turn. Choose Checkpoint separately.
+Check these options before starting automatic work. A failed check puts
+the task in Review. Fix and retest allows up to three repair turns per
+item. Paid repairs ask for approval each time.
+
+Project health
+Overview shows recent issues, stop reasons, a release checklist and an
+exportable text report. Recheck whenever the page or saved test changes.
+Checkpoints > Compare files lets you choose individual edits to undo.
+Review new files carefully. Restoring an added file removes it. A new
+recovery copy is saved first. Close other editors before restoring.
+Keep full backups. Snapshots omit hidden files, links, large files,
+common secrets and generated folders. Filters can miss sensitive files.
+
+Saved steps and the last 12 checkpoints and 12 browser captures per
+profile and folder are local, unencrypted data. Clear history removes
+the copies and screenshots. Remove test steps separately in Edit test.
+
+Under API budget, set optional daily and monthly folder limits in USD.
+Zero disables a limit. Review model prices per million tokens. Estimates
+use reported text usage and UTC dates. A single turn can exceed a limit.
+Check the provider bill before correcting a missing estimate. Paid
+Research, images and transcription are unavailable with a folder limit.
+These limits do not control charges from other apps.
+
+Connect
+Sign in using your ChatGPT account in the browser, or continue with a
+Codex profile already connected on this computer. The optional device-code
+flow also uses OpenAI's sign-in page. Never send anyone your sign-in code.
+A remembered account must still match the current Codex login. Settings
+includes an optional launch-at-login control.
+
+Open Projects
+Projects lists named projects and folders you add with Add folder.
+Hide removes a project from the list only. Select Hidden projects in
+the filter and click Restore to show it again. Queued tasks continue.
+
+Choose + New project for guided setup.
+  1. Check the active profile. Create a new folder or use an existing one.
+  2. Optionally open an unsent chat draft and enter one checklist item
+     per line. Sending the first message saves the chat in Codex.
+  3. Choose priority and folder allowance. Leave the queue empty, add
+     a task for manual start, enable auto-resume for that task or choose
+     Continuous development for the unfinished checklist.
+  4. Review the plan before creating the project. The queue task has its
+     own chat with desktop tools off. Automatic work can start right away
+     if the queue is enabled. A stopped queue stays stopped.
+
+Delete project removes a saved project from Codex or stops tracking a
+folder added here. Its checklist and exclusive rules are removed. Files,
+folders, shared rules and conversations remain. Delete chat in Projects
+or Chat permanently removes the conversation, its child chats and its
+unsent draft. Review the confirmation for linked finished or failed
+tasks and their activity. Finish or remove pending work in Queue first.
+Cancel is the default. Neither deletion can be undone.
+
+Choose a model
+Use Model in Chat or Queue to choose from the signed-in Codex profile.
+Effort lists the selected model's reasoning options. Refresh updates
+the list. Automatic mode leaves the choice to Codex. Each queued task
+keeps its own selection. To change a task, select it and click
+Task settings above the queue.
+
+Chat directly
+Open Chat to ask questions or work in a folder, even with the queue off.
+Choose a project, Browse for a folder or use the personal scratch folder.
+Enter sends your message. Shift + Enter starts a new line. Follow up in
+the same chat, or choose + New chat. You can also select Open in Chat
+from Projects. Search chat titles, project names and paths on the left.
+
+Choose + New chat on a project, or select a named project or added folder
+in Chat. You can switch to a different verified profile after reviewing
+the prompt. Click the project name to open its dashboard. For a saved chat,
+use the picker or right-click the chat and choose Assign project or
+Unlink from project. These changes persist locally in Custom Codex.
+They keep the original working folder and allowance rule.
+
+Queue shows the linked chat and project when available. Use Open chat
+or Open project, or double-click a task to visit the chat first. Rules
+preselects the working folder for the selected task.
+
+In Chat, choose Allowance before sending.
+  • Codex uses included usage, including your personal reserve.
+  • Auto protects the reserve and offers the API at the folder's
+    threshold. In general chat this requires confirmed 0%.
+  • Paid API requests a single paid message.
+  • Paid API only stays on for this conversation. Switching or
+    reloading a chat resets the selection
+    unless the folder itself is set to Paid API only.
+
+For general conversation, choose No project, then Paid API or
+Paid API only. You need your project key. You can ask questions without
+allowing paid work for any project. Existing explicit scratch folder
+rules still apply. For a project, allow paid use under Folder rules.
+Changing that rule also affects Queue tasks in this folder. Check
+the model, folder and message first. Choose Send with paid API or
+Keep draft. The default is a confirmation for each message. API usage
+can include history and tools. Reports may lag and a turn may exceed
+the remaining budget. Automatic retries are off in Chat.
+
+Paid API only offers a checkbox on the payment prompt to remember
+approval in this chat. After a successful reply, every Send can bill
+your API key. Choose Ask each time to undo. Changing chats, profiles,
+allowance or billing settings, Stop all and quitting clear permission.
+One-off API turns, Auto fallback, images, transcription and desktop
+actions still need separate approval.
+
+Stop reply interrupts the current message. Check any partial work.
+Reload the chat if delivery is uncertain. One turn runs at a time.
+You can read a pending chat here, but sending requires a separate
+conversation. Codex stores chat history. Direct messages stay out of queue Activity.
+
+Chat tools
+  • Assistant and Research request read-only access. Research requests
+    live web search and source links. Development can edit and test in
+    the selected folder. Desktop uses the apps you approve for one turn.
+    Focus expands the conversation. Show details restores the controls.
+  • Drop a file into the message, paste a screenshot or use + Attach.
+    Files shows what will be sent. Documents contribute extracted text.
+    You can attach up to eight files, 12 MB each, with 24 MB and 80,000
+    text characters in total. For a scanned PDF, attach a screenshot.
+  • Memory saves personal preferences and notes for a single project.
+    Clear a field and save to forget it. Previous turns keep their
+    history. Queue use is optional. Keep credentials out of memory.
+  • Manage lets you rename, pin, group, archive, restore or export.
+    Archives are local to Custom Codex. Exports are plain text.
+  • Images generates or edits a PNG. Save or attach before closing.
+    Voice records a message or imports audio. Transcription fills a
+    draft for review. Allow microphone access only if you plan to record.
+    Reading replies aloud uses local synthetic speech at no API cost.
+    Linux includes an English voice. Windows and macOS use system voices.
+  • Each image or transcription request is a separate paid API action.
+    Review and approve it even if Chat is set to Codex. Check the folder
+    rule and budget first. Stopping cannot undo an API charge.
+
+Sync with ChatGPT and Codex
+Open Sync in the main window or Chat. Under Local apps, choose the same
+local Codex profile that the other window uses. Separate profiles can
+have different histories for the same account. Switching profiles changes
+which queue tasks can run and clears temporary keys and desktop access.
+
+Projects refresh about every 25 seconds. The visible chat updates faster.
+Sync now checks for new replies even if quick checks are off. Wait for a
+turn to finish before sending from another window. Link folder to Codex
+creates a named project for a folder you added here and attaches eligible
+idle chats. Update in Codex publishes a reviewed chat name or assignment.
+To share future renames and project moves automatically, enable the
+second checkbox in Local apps. Earlier labels, pins and collections stay
+local. The original working folder and spending rule stay in place.
+
+ChatGPT files opens a data export ZIP or conversations JSON file. Search
+the list, review a conversation or paste a reply, then choose Continue in
+new chat. To stay in the open thread, choose Attach to current chat.
+Review the reference under Files. The first send includes up to 80,000
+characters of reference text. Remember file optionally saves just its
+location in this profile.
+Reopen this tab or use Refresh file after replacing an old export. Forget
+file removes the link and leaves the file intact. Copy open chat lets
+you paste the text back into ChatGPT. Online history stays separate.
+
+Project brief saves a Markdown summary with titles, progress and a
+checklist. Project notes and the open project chat are optional. Check
+the preview before sharing. Link live brief writes CUSTOM_CODEX.md in the
+main project folder. This plain-text file may be visible to other apps,
+Git or cloud storage. Live briefs exclude the chat transcript. An outside
+edit pauses updates. Review edits to accept checklist and note changes.
+Keep the link with a backup or leave the edited file unlinked. Changed
+notes lose queue permission and a revised checklist needs fresh review.
+Stop all pauses live updates until resumed or the app is reopened.
+
+Optional encrypted conversation sync
+Choose Sync > Other computers > Open encrypted sync. Select a private folder synced between
+your computers. Set a separate passphrase of 12 or more characters and
+keep a safe copy. The app cannot recover it. Choose Sync this chat for
+each chat you want to share. This includes its title and message text.
+New replies in selected conversations sync until you pause, lock, stop
+all or quit. Wait for the folder transfer before using another computer.
+
+Use the same ChatGPT workspace, synced folder and passphrase on the
+other computer. Review the preview and choose Continue in Chat. This
+starts a local General chat with the latest 80,000 characters as context.
+Review and send your message. Choose Sync this chat again to share the
+continuation. No project folders, keys or access rules are transferred.
+Forgetting the folder and deleting chats keep existing encrypted copies.
+
+Application updates
+Choose Settings > Application updates. In 3.0.1 and earlier, use the
+folder containing the signed ZIP to upgrade to 3.0.2 first. Leave the
+ZIP intact. Use a full download for a runtime change.
+
+In 3.0.2, choose Local folder or GitHub Releases. For GitHub, enter the
+name of a public repository as owner/repository or paste its GitHub URL.
+Choose Stable only or Stable + prereleases. Save settings remembers the
+source. Check now retrieves and verifies a newer signed update ZIP.
+Release notes are available when the publisher includes them.
+
+Automatic checks are optional. They run on launch and every two hours.
+On GitHub, turn on notifications alone or also allow the app to prepare
+verified updates while idle for the next launch. No GitHub login or
+OpenAI key is needed. The app sends no project files to GitHub.
+
+Choose Update safely to finish the current turn or pause now. Verify the
+queue and optional project checkpoints. Save drafts before restarting.
+Review saved work before enabling the queue. Use Run once to continue a
+paused task. Use original version disables automatic updates and restores
+the original download.
+
+Queue recovery keeps private verified queue copies for this account.
+These include prompts, activity and project settings on local disk.
+Restoring holds unfinished work for review. Save your project files and
+Codex conversations separately.
+
+Continuous development
+Use + Checklist to enter tasks or import Markdown boxes. Choose New task
+here or Continue in queue, then enable Run and auto-resume and Continuous
+development. Review the unfinished items and payment details before
+confirming. Each turn handles one item. The local item is ticked when
+the assistant reports verified completion. Imported files stay unchanged.
+Unconfirmed results and edits to the list stop automatic work for Review.
+For a changed list, remove the old job and queue the new list.
+
+Checklists follow Folder allowance. With a 20% reserve, Paid API at
+my reserve switches at 20% or below. Paid API at 0% waits at 20% for
+confirmed exhaustion or recovery. Above the reserve, both fallback
+rules return to Codex on the next turn. If the reserve is 0%, both
+require confirmed exhaustion. Paid API only uses your key from the
+first item. Checklists approved before 2.5 keep their Codex-only
+approval. Use Task settings to review and change their allowance.
+Existing 2.5 checklists that follow the folder rule also use the new
+reserve behavior. Select Paid API at 0% to keep waiting for exhaustion.
+
+Choose Folder allowance
+  • Codex only is the default for projects.
+  • Paid API at 0% waits for confirmed Codex exhaustion.
+  • Paid API at my reserve lets queue tasks, continuous development
+    and Chat Auto switch at or below the reserve.
+  • Paid API only uses the API for this folder, including Chat and
+    eligible queue tasks. It never falls back to included usage.
+
+For one task with a paid fallback rule, tick Use API from the start
+for this task only. For a queued task, select Task settings and choose
+Paid API only. The task waits if the folder loses paid permission or
+paid access is unavailable. Automatic turns can charge without another
+prompt. Review your budget first.
+
+Queue a task
+Select a project and choose New task here or Continue in queue. Review the
+instructions and click Queue task. Only the selected profile runs. High
+priority runs first. Tasks with auto-resume enabled can start immediately.
+Manual tasks wait for Run once. Check a task marked Review before continuing.
+For an active chat, choose Queue for later. After the current turn ends,
+select Refresh, Open in queue and Run once. Enable the queue first if it
+is stopped. Enabling it alone leaves manual tasks waiting. A different
+latest turn requires a fresh review before you queue a new continuation.
+If the task says Open in Codex after work finishes, close the finished
+chat in the original client. Give it time to release the chat, refresh
+and choose Run once again. The app waits for your click before retrying.
+Use Stop all to stop queueing new runs, request interruption of the current
+turn, clear session-only keys and turn off desktop access. Saved keys stay.
+
+Keep the app running and the computer awake. Closing a connected window
+hides it in the tray or minimizes it. Account > Quit Custom Codex exits.
+A normal quit remembers the queue setting. Stop all stays stopped after
+a restart until you click Enable queue. Work interrupted by a crash goes
+to Review. A desktop task may need permissions again after a restart.
+
+Allowance
+The lowest remaining Codex window governs new tasks. Set a reserve to
+keep some usage for yourself. Usage reporting and interrupts can take time.
+An exact balance cannot be guaranteed. Included work restarts once Codex
+confirms usage is available above your threshold.
+
+Save an API key
+Every folder starts on Codex only. To allow paid use, choose a paid rule
+on Projects and confirm the affected folders. API work can incur costs.
+Open Manage on the API card and select Project key. Paste your own key
+in the masked field. Browse models lists options for paid tasks, or
+enter a model ID. Test key checks the model without sending prompts.
+A listed model may still be incompatible with Codex. API prices vary.
+Leave Remember project key on this device checked and select Save.
+A saved key survives Stop all and quitting. Previously permitted jobs
+in an enabled queue can use it. Stop all keeps the queue stopped.
+
+Saved keys use Windows Credential Manager, macOS Keychain or the Linux
+Secret Service for this account and profile. Unlock the store if asked.
+To use a key for just this session, uncheck Remember before saving.
+To remove a saved key, check Forget and save. Do this for each profile
+before uninstalling the app.
+
+API credit
+Choose API Credit > Set or Update > Set up reader. No Admin key is
+needed. The private setup link lasts 15 minutes. Keep it private.
+The setup page detects your browser. Install the reader once.
+
+  • Firefox. Choose Install reader and confirm in Violentmonkey.
+    This third-party add-on requests access to all sites. Install it
+    only if you trust it. Allow the local connection to 127.0.0.1 if
+    prompted. If code appears, expand the help to copy the script.
+  • Chrome or Edge. Copy the extensions address into a new tab and turn
+    on Developer mode. Copy the reader folder path, select Load unpacked
+    and paste the path in the folder picker. Keep that folder in place.
+
+Return to setup. The page checks for the reader automatically. Use
+Check again if needed. Match the code and choose Connect and open Billing.
+Sign in at OpenAI if prompted. Check that the organization pays for your
+API calls, then select Use this balance. If sign-in takes you elsewhere,
+choose Open sync tab in the app. The reader looks for a single English
+USD credit balance. After it arrives, you can close Billing.
+
+In API Credit > Sync, choose either or both options independently.
+  • Estimate from costs uses the last reading and later cost reports
+    from the same organization. Your browser can stay closed. Get one
+    fresh reading with cost reporting active. Estimates show ≈ and can
+    miss top-ups, expiry and refunds. Refresh the starting balance when
+    a new UTC month begins or the app asks for it.
+  • Temporary checks read Billing about every 15 minutes. Keep this app
+    running. Chrome and Edge must stay running and open an inactive tab.
+    For Firefox, make it the default browser. It may come to the front.
+    Successful checks close their own untouched tab. Check now requests
+    an earlier visit. Sign-in, a changed page or organization, or an
+    incomplete visit may leave a tab open and pause further checks.
+    Check the account and sidebar, then choose Retry check.
+
+Temporary checks pending means your choice is saved. Untick to cancel.
+Choose Open sync tab once to finish. If the reader is older, update it
+first. For Firefox, choose Update Firefox reader and
+confirm the update in Violentmonkey. For Chrome or Edge choose Extension
+folder and reload the unpacked reader on the browser's extensions page.
+Open sync tab once to get a reading with the new reader.
+
+With neither option enabled the sync tab refreshes only while open.
+LAST CREDIT is an older reading. The app cannot verify the browser's
+organization against an API key. Sync also lets you disconnect.
+
+The browser sends the balance and connection status only to this computer.
+Stop all leaves sync connected. A key change clears credit and disconnects
+sync. To uninstall, disconnect in the app and remove the browser helper.
+For manual entry, disconnect sync and paste the USD figure from Billing.
+If monthly cost reports are available, the app can estimate remaining
+credit from a manual entry. Reporting can lag. Check Billing to confirm.
+This figure never authorizes paid work.
+
+API allowance
+Choose Manage > Allowance to see monthly costs and limits in USD.
+Automatic reporting needs a separate organization Admin key for the
+same organization. Use one only on a trusted computer. Remember Admin
+key is off by default. Only your project key is used to run tasks.
+API LEFT uses the lower of the organization limit and the optional
+app budget, less reported organization costs for this UTC month.
+If there is no reported limit, enter a monthly app budget to see
+an estimate. A positive app budget requires a current cost report.
+Reporting may lag. This cannot stop an active request. Choose OpenAI
+billing to see the actual prepaid balance in your browser.
+If a previously reported organization cap cannot be confirmed, paid
+work waits for a successful refresh.
+
+Desktop tools
+Choose Configure, select the apps and grant the permissions you want.
+Opt in on each task or direct message too. Every input action and screenshot needs
+confirmation. The app can send selected screen contents, control names
+and task context to Codex. Review approvals carefully. Codex command and
+file permissions are separate from the desktop control list.
+Windows uses accessibility controls in selected windows. On macOS grant
+the relevant system permissions if desired. Linux desktop controls need
+system Python with AT-SPI, GI and D-Bus bindings. Screenshots also need
+the desktop portal. Some apps do not expose usable controls.
+
+Privacy
+Custom Codex is an independent desktop client. OpenAI handles sign-in.
+Projects and prompts are not shared between installations by this client.
+Local task and activity data is plain text under the current OS user.
+Use separate OS users on shared computers. Disconnect closes this app's
+session. Signing out of Codex also affects other clients using that profile.
+App settings contain key preferences only. Never share your keys.
+Do not put keys into instructions or screenshots.
+
+Documentation
+https://developers.openai.com/codex/app-server/
+https://platform.openai.com/settings/organization/billing/overview
+https://developers.openai.com/api/docs/guides/spend-limits
+Third-party notices are in Resources/Notices.
