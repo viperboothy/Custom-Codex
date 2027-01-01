@@ -5,7 +5,7 @@ from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTableView
 
 from routing import FALLBACKS, PAID_RULES, task_payment
-from task_stats import display_status, shared_label
+from task_stats import display_status, shared_label, task_complete
 from ui_parts import MINT, BLUE, AMBER, MUTED, TEXT, RED, API_LABELS, now_text, relative, view_label
 
 COLORS = {"Completed": MINT, "Partially completed": AMBER, "Awaiting testing": AMBER,
@@ -17,16 +17,34 @@ COLORS = {"Completed": MINT, "Partially completed": AMBER, "Awaiting testing": A
 
 def completed_queue(r):
     jobs = r.get("jobs", ())
-    return len(jobs) if jobs and all(j["state"] == "Done" and display_status(j)[0] == "Completed"
-                                    for j in jobs) else 0
+    return len(jobs) if all(map(task_complete, jobs)) else 0
+
+
+def project_progress(r):
+    """Show task progress alongside independent file checks. Keep active plans and checklists."""
+    count = r.get("progress")
+    jobs = r.get("jobs", ())
+    if jobs and (not count or count[2] in ("Project file", "Project files", "Queue tasks")):
+        return sum(map(task_complete, jobs)), len(jobs), "Queue tasks"
+    return count
+
+
+def file_checks(r):
+    count = r.get("progress")
+    if count and count[2].startswith("Project file") and r.get("jobs"):
+        done, total, _ = count
+        return f"File checks · {done}/{total} · {total-done} open"
+    return ""
+
+
+def progress_percent(done, total):
+    # Rounded percentages near the finish line must not imply completion.
+    return "100%" if done == total else f"{min(99, round(100 * done / total))}%"
 
 
 def project_cells(r):
-    count = r["progress"]
+    count = project_progress(r)
     subtitle = view_label(r["profile"]) + "  ·  " + relative(r["updated"])
-    if total := completed_queue(r):
-        subtitle = view_label(r["profile"]) + "  ·  " + (
-            "1 task complete" if total == 1 else f"{total}/{total} tasks complete")
     priority = r["priority"]
     pay = r["fallback"]
     checklist = r.get("checklistStatus")
@@ -34,15 +52,27 @@ def project_cells(r):
     if checklist and checklist != "Completed":
         status = checklist
     progress = status
-    if count:
+    color = COLORS.get(status, TEXT)
+    if count and count[2] == "Queue tasks":
+        done, total, _ = count
+        caption = "1 task complete" if done == total == 1 else f"{done}/{total} tasks complete"
+        subtitle = view_label(r["profile"]) + "  ·  " + caption
+        progress = "Tasks · " + progress_percent(done, total)
+        color = MINT if done == total else TEXT
+        if checklist and checklist != "Completed":
+            status = "Checks · " + checklist
+    elif count:
+        if total := completed_queue(r):
+            subtitle = view_label(r["profile"]) + "  ·  " + (
+                "1 task complete" if total == 1 else f"{total}/{total} tasks complete")
         unit = {
             "My checklist": "items", "Task plan": "steps", "Latest reply": "items",
-            "Queue tasks": "tasks", "Codex goals": "goals"}.get(count[2], "")
+            "Codex goals": "goals"}.get(count[2], "")
         progress = f"{count[0]} of {count[1]} " + (unit.rstrip("s") if count[1] == 1 else unit)
         if count[2].startswith("Project file"):
-            progress = f"{count[0]/count[1]:.0%} · {count[0]}/{count[1]}"
+            progress = f"{progress_percent(*count[:2])} · {count[0]}/{count[1]}"
     return [(r["name"], subtitle, TEXT), (progress, status if count else r["next"],
-            COLORS.get(status, TEXT)), (priority.capitalize() or "—", "", COLORS.get(priority, MUTED)),
+            color), (priority.capitalize() or "—", "", COLORS.get(priority, MUTED)),
             (API_LABELS[pay], "", AMBER if pay in (*PAID_RULES, "mixed") else MUTED)]
 
 
@@ -161,8 +191,9 @@ class Records(QAbstractTableModel):
             if col == 0:
                 return "\n".join([r["name"], now_text(r["updated"]), *r["folders"]])
             if col == 1:
+                count = project_progress(r)
                 return "\n".join(dict.fromkeys(filter(None, (
-                    r["progress"][2] if r["progress"] else "", r.get("checklistStatus"),
+                    f"{count[2]} · {count[0]}/{count[1]}" if count else "", file_checks(r), r.get("checklistStatus"),
                     r.get("checklistDetail"), r["status"], r["next"]))))
             if col == 2:
                 return "Change priority for this project"
@@ -229,11 +260,15 @@ class Delegate(QStyledItemDelegate):
             detail = second
             if project:
                 row = index.model().record_at(index.row())
-                detail = first if row["progress"] else "Chat active"
+                count = project_progress(row)
+                detail = first if count else "Chat active"
                 if row.get("checklistStatus") and row["checklistStatus"] != "Completed":
-                    detail = row["checklistStatus"]
-                    if row["progress"]:
-                        detail += f" · {row['progress'][0]}/{row['progress'][1]}"
+                    if count and count[2] == "Queue tasks":
+                        detail = "Checks · " + row["checklistStatus"]
+                    else:
+                        detail = row["checklistStatus"]
+                        if count:
+                            detail += f" · {count[0]}/{count[1]}"
             draw(detail, color if project else MUTED, QRect(x, y + 2, w, 20), 11)
         elif (project and index.column() in (2, 3)) or (
                 not project and index.column() == 3 and not getattr(index.model(), "selecting", False)

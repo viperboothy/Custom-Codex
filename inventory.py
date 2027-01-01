@@ -303,7 +303,8 @@ def summarize(row, manual):
         if steps:
             evidence.append((label, [(s["step"], s["status"] == "completed") for s in steps]))
     if jobs:
-        evidence.append(("Queue tasks", [(j["title"], j["state"] == "Done") for j in jobs]))
+        from task_stats import task_complete
+        evidence.append(("Queue tasks", [(j["title"], task_complete(j)) for j in jobs]))
     if goals:
         evidence.append(("Codex goals", [(g["objective"], g["status"] == "complete") for g in goals]))
     row["evidence"] = evidence

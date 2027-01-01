@@ -71,7 +71,7 @@ With the queue table focused, **Ctrl+click** adds or removes a row, **Shift+clic
 
 **Awaiting testing** means a required result is missing or could not be verified. **Partially completed** shows unfinished plan or checklist steps. **Completed** shows when the recorded steps or checks passed, or when you explicitly confirm a finished reply.
 
-For **Turn finished**, read the reply and use **More → Mark task complete…** if it meets your request. You can undo this mark from the same menu. **Projects** shows when all queue tasks are complete and keeps any outstanding project checks visible. Your mark applies only to that task and run. It cannot approve a release or override a required check.
+For **Turn finished**, read the reply and use **More → Mark task complete…** if it meets your request. You can undo this mark from the same menu. When a project has both queue tasks and a checklist file, **Projects** shows the task percentage on its row and progress bar. **File checks** shows how many checks remain open. Choose **Verify completion** for the file percentage. Open manual checklists keep their own progress bar. Your mark applies only to that task and run. It cannot approve a release or override a required check.
 
 **Projects** keeps the overall checklist and release status. Open a project to see the file and available explanation, even while another task runs. For example, a pending hardware check can hold a release while a documentation task in the same folder is complete.
 

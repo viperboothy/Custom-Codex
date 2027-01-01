@@ -121,6 +121,11 @@ def display_status(job):
     return (job["taskStatus"], job.get("taskDetail", "")) if job.get("taskStatus") else task_status(job)
 
 
+def task_complete(job):
+    """A finished turn can still need review or have unsuccessful checks."""
+    return job["state"] == "Done" and display_status(job)[0] == "Completed"
+
+
 def stamp(value):
     if not value:
         return "Unknown"

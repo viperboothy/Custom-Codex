@@ -174,6 +174,8 @@ class Completion(TaskDialog):
         if self.job and not self.file_record.status and rec.name in ("Task plan","Approved work"):
             lines.append(rec.name+"  ·  "+count)
         else:
+            if self.file_record.status and total:
+                count = "File checks · " + count
             lines.append("Project · "+(rec.status or "Completion unknown")+"  ·  "+count)
         if verification.failed:
             lines.append("File check needs review")

@@ -124,6 +124,7 @@ class Desktop(gh.Signed, unittest.TestCase):
         self.assertFalse(check.continue_btn.isEnabled())
 
     def test_owner_can_complete_a_finished_reply_without_clearing_release_gates(self):
+        from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QMenu
         from dashboard import browser_text
         import task_stats, task_control
@@ -166,6 +167,16 @@ class Desktop(gh.Signed, unittest.TestCase):
         self.assertIn("2/2 tasks complete", self.dash.table.currentIndex().siblingAtColumn(0).data())
         self.assertIn("Blocked",self.dash.meta.text())
         self.assertEqual(self.dash.selection["progress"],(1,2,"Project file"))
+        column = self.dash.table.currentIndex().siblingAtColumn(1)
+        self.assertIn("Tasks · 100%", column.data())
+        self.assertIn("Checks · Blocked", column.data(Qt.ItemDataRole.AccessibleTextRole))
+        self.assertIn("File checks · 1/2", column.data(Qt.ItemDataRole.ToolTipRole))
+        self.assertIn("100%", self.dash.progress.text())
+        self.assertIn("2/2", self.dash.progress.text())
+        self.assertEqual((self.dash.meter.value(), self.dash.meter.maximum()), (2, 2))
+        self.assertIn("Queue tasks", self.dash.meter.accessibleDescription())
+        self.assertIn("File checks · 1/2", self.dash.checklist_note.text())
+        self.assertIn("File checks · 1/2", browser_text(self.dash.selection))
         self.home.go(1)
         with patch("tasks_ui.message",return_value=True):
             action("Undo task completion…").trigger()
@@ -173,9 +184,38 @@ class Desktop(gh.Signed, unittest.TestCase):
         self.home.refresh()
         self.dash.open_project(key)
         self.assertTrue(self.dash.queue_summary.isHidden())
+        self.assertIn("Tasks · 50%", self.dash.table.currentIndex().siblingAtColumn(1).data())
+        self.assertEqual((self.dash.meter.value(), self.dash.meter.maximum()), (1, 2))
         self.assertEqual(task_stats.task_status(job)[0], "Turn finished")
         self.assertEqual(job["runs"], 1)
         self.assertFalse(self.ws.active)
+
+    def test_project_progress_keeps_task_counts_separate_from_file_checks(self):
+        from project_table import project_cells, project_progress
+        from dashboard import browser_text
+        self.path.write_text("Release remains blocked.\n" +
+                              "".join(f"- [{'x' if i < 46 else ' '}] Check {i}\n" for i in range(72)))
+        box = self.load()
+        self.assertIn("File checks", box.summary.text())
+        self.assertIn("64%", box.summary.text())
+        box.close()
+        row = self.project
+        self.assertEqual(project_progress(row), (46,72,"Project file"))
+        jobs = row["jobs"] = [dict(id=str(i), title=f"Item {i}", state="Done", runs=1,
+                                  ownerCompletion=[str(i),1]) for i in range(31)]
+        self.assertEqual(project_progress(row), (31,31,"Queue tasks"))
+        self.assertIn("Tasks · 100%", project_cells(row)[1][0])
+        self.assertIn("File checks · 46/72 · 26 open", browser_text(row))
+        self.assertEqual(row["progress"], (46,72,"Project file"))
+        jobs[-1]["taskStatus"] = "Blocked"
+        self.assertEqual(project_progress(row), (30,31,"Queue tasks"))
+        jobs[-1].pop("taskStatus")
+        jobs[-1]["runs"] += 1
+        self.assertEqual(project_progress(row), (30,31,"Queue tasks"))
+        jobs.extend(jobs[:1] * 200)
+        self.assertNotIn("100%",project_cells(row)[1][0])
+        row["progress"] = (1,3,"My checklist")
+        self.assertEqual(project_progress(row), (1,3,"My checklist"))
 
     def test_one_folder_has_distinct_task_statuses_and_a_separate_project_blocker(self):
         from PySide6.QtCore import Qt

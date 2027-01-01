@@ -9,6 +9,22 @@ import task_stats
 
 
 class CompletionEvidence(unittest.TestCase):
+    def test_queue_evidence_requires_a_completed_task_instead_of_a_finished_turn(self):
+        from inventory import summarize
+        reply = dict(title="Draft", state="Done", id="first", runs=1)
+        checked = dict(title="Review", state="Done", plan=[dict(step="Read draft", status="completed")])
+        row = dict(jobs=[reply,checked], threads=[])
+        summarize(row, [])
+        self.assertEqual(row["progress"], (1,2,"Queue tasks"))
+        self.assertEqual(row["remaining"], ["Draft"])
+        task_stats.confirm_turn(reply, True)
+        summarize(row, [])
+        self.assertEqual(row["progress"], (2,2,"Queue tasks"))
+        checked.update(testCommand="verify", testFailed=True)
+        summarize(row, [])
+        self.assertEqual(row["progress"], (1,2,"Queue tasks"))
+        self.assertEqual(row["remaining"], ["Review"])
+
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

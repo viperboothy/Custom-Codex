@@ -10,7 +10,7 @@ from chat_tools_ui import Notebook
 from chat_context import note_values
 from chat_state import task_order
 from locations import HOME
-from project_table import Table, completed_queue
+from project_table import Table, completed_queue, file_checks, progress_percent, project_progress
 from task_stats import display_status
 from queue_selection import StartReview
 from project_wizard import ProjectWizard
@@ -33,6 +33,8 @@ def browser_text(project):
     lines = [project["name"], project["profile"] + " · " + project["status"]]
     if complete := queue_completion(project):
         lines.append("Queue · " + complete)
+    if checks := file_checks(project):
+        lines.append(checks)
     if project.get("checklistStatus"):
         lines.append("Project checklist · " + project["checklistStatus"])
         if project.get("checklistDetail"):
@@ -462,16 +464,18 @@ class Dashboard(QWidget):
         self.memory.setText("Memory •" if notes else "Memory")
         status = "Chat in progress" if p.get("directChat") else p["status"]
         checklist = p.get("checklistStatus")
-        if checklist and checklist != status:
+        checks = file_checks(p)
+        if checks and checklist == status:
+            status = "Checks · " + status
+        elif checklist and checklist != status:
             status = "Checklist · " + checklist + "   ·   " + status
         self.meta.setText(status + "   ·   " + now_text(p["updated"]))
         complete = queue_completion(p)
         self.queue_summary.setText(complete)
         self.queue_summary.setVisible(bool(complete))
         reason = p.get("checklistDetail")
-        self.checklist_note.setVisible(bool(reason))
-        if reason:
-            self.checklist_note.setText("Review " + reason)
+        self.checklist_note.setVisible(bool(checks or reason))
+        self.checklist_note.setText("\n".join(filter(None, (checks, "Review " + reason if reason else ""))))
         self.queue_tasks.setVisible(bool(p["jobs"]))
         self.queue_tasks.setText("Open in queue" if len(p["jobs"]) == 1 else f'Select queue tasks ({len(p["jobs"])})…')
         paths = p["folders"]
@@ -485,11 +489,13 @@ class Dashboard(QWidget):
         self.health.setEnabled(bool(paths))
         self.verify.setEnabled(bool(paths))
         self.builds.setEnabled(bool(paths))
-        self.meter.setVisible(bool(p["progress"]))
-        if p["progress"]:
-            done, total, source = p["progress"]
-            clipped(self.progress, f"{done/total:.0%}  ·  {done}/{total}   {source}",
-                    source+"  ·  "+", ".join(r.name for r in p.get("diskReviews",{}).values()))
+        progress = project_progress(p)
+        self.meter.setVisible(bool(progress))
+        if progress:
+            done, total, source = progress
+            caption = f"{progress_percent(done,total)}  ·  {done}/{total}   {source}"
+            files = ", ".join(r.name for r in p.get("diskReviews",{}).values())
+            clipped(self.progress, caption, caption + ("  ·  " + files if source.startswith("Project file") else ""))
             self.meter.setAccessibleDescription(f"{source} · {done} of {total} complete")
             self.meter.setRange(0, total)
             self.meter.setValue(done)
