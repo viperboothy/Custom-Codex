@@ -15,9 +15,18 @@ COLORS = {"Completed": MINT, "Partially completed": AMBER, "Awaiting testing": A
           "Goals complete": MINT, "Queue complete": MINT, "Checklist complete": MINT}
 
 
+def completed_queue(r):
+    jobs = r.get("jobs", ())
+    return len(jobs) if jobs and all(j["state"] == "Done" and display_status(j)[0] == "Completed"
+                                    for j in jobs) else 0
+
+
 def project_cells(r):
     count = r["progress"]
     subtitle = view_label(r["profile"]) + "  ·  " + relative(r["updated"])
+    if total := completed_queue(r):
+        subtitle = view_label(r["profile"]) + "  ·  " + (
+            "1 task complete" if total == 1 else f"{total}/{total} tasks complete")
     priority = r["priority"]
     pay = r["fallback"]
     checklist = r.get("checklistStatus")

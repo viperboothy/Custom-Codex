@@ -215,7 +215,8 @@ def selection_token(job, settings, *, owner=None):
             list(job.get("dependsOn", ())), job.get("projectId"), job.get("webCheck"), job.get("sent"),
             job.get("continuous"), job.get("boardTask"), job.get("sharedChat"),
             job.get("instructions"), job.get("testCommand"), job.get("checkpoint"), job.get("milestone"),
-            *(job.get(k) for k in task_limits.FIELDS))
+            *(job.get(k) for k in task_limits.FIELDS), job.get("reviewTeam"),
+            tuple((row["step"],row["status"]) for row in job.get("approved",())) if job.get("continuous") else ())
 
 
 def selection_hold(job, profile):
@@ -224,6 +225,8 @@ def selection_hold(job, profile):
         return "Other profile"
     if job["state"] in ("Running", "Done"):
         return "Already running" if job["state"] == "Running" else "Already finished"
+    if job.get("reviewTeam"):
+        return "Review the agent team in Projects → Roadmap and goals"
     if job.get("ownerHold"):
         return "Locked for manual review"
     if job.get("boardClosed") or job.get("boardPending"):
@@ -253,6 +256,8 @@ def needs_me(job):
 
 def waiting(ws, job, route, report, now, *, ignore_running=False):
     """Explain the exact dispatch gates, excluding capacity to identify the next eligible task."""
+    if job.get("reviewTeam"):
+        return "On hold for the agent team · choose Review team"
     if job["state"] == "Staged":
         return "Queued for manual start · choose Run once or Start selected"
     if job["state"] not in PENDING:

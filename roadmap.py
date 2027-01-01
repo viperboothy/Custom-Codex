@@ -21,6 +21,7 @@ GATES = ("Automatic", "Approval", "Hardware")
 MAX_ITEMS = 400
 MAX_STEPS = 32
 MAX_TEAM = 8
+TEAM_HOLD = "Review the agent team in Projects → Roadmap and goals. Accept its report or close the batch first."
 TEXT_FIELDS = {"title": 140, "details": 8000, "criteria": 3200, "restrictions": 2400, "milestone": 65}
 
 
@@ -44,10 +45,9 @@ def board(settings, key):
 
 def validate(settings, jobs):
     """Refuse damaged boards before the scheduler can consume their task links."""
-    if "roadmaps" not in settings:
-        return
     index = {job["id"]: job for job in jobs}
-    for key, records in settings["roadmaps"].items():
+    parents = {job["id"]:job["reviewTeam"] for job in jobs if job.get("reviewTeam")}
+    for key, records in settings.get("roadmaps",{}).items():
         if not isinstance(key, str) or len(records) > MAX_ITEMS:
             raise ValueError
         _dependencies(records)
@@ -69,6 +69,12 @@ def validate(settings, jobs):
                 if (not item["team"] or not isinstance(item.get("readers"), list)
                         or any(type(i) is not int or i < 0 or i >= len(steps) for i in item["readers"])):
                     raise ValueError
+            if item.get("assists"):
+                original = index.get(item["assists"])
+                if (not item.get("split") or not original or parents.pop(item["assists"],None) != ident
+                        or original.get("boardTask") or original.get("queueProject") != key
+                        or not key.startswith(original["profile"] + "/") or original["state"] not in ("Staged","Paused")):
+                    raise ValueError("The agent team and original task no longer match.")
             if (type(item["parallel"]) is not int or not 1 <= item["parallel"] <= MAX_TEAM
                     or type(item["team"]) is not bool or type(item["budget"]) is not int
                     or not 0 <= item["budget"] <= task_limits.TOKEN_MAX or not isinstance(work, list)
@@ -97,6 +103,9 @@ def validate(settings, jobs):
                         or (job["state"] == "Done" and (job.get("boardPending") or not job.get("boardConfirmed")
                                                        or (gate != "Automatic" and not job.get("boardEvidence"))))):
                     raise ValueError
+
+    if parents:
+        raise ValueError("An original task is missing its agent team.")
 
 
 def forget_project(settings, key):
@@ -293,7 +302,8 @@ def transition(ws, key, expected, status, note=""):
         if status == "Implemented":
             _require(previous == "Approved" or (previous == "Queued" and returned(item, ws.jobs)),
                      "Review remaining work and finish the batch first.")
-            return _replace(ws, key, item, status=status,
+            record,jobs = _release_original(ws,item)
+            return _replace(ws, key, record, jobs, status=status,
                             implementation=_text(note, 2400, "an implementation note", required=True))
         _require(status == "Verified" and previous == "Implemented", "Accept implementation before verification.")
         return _replace(ws, key, item, status=status,
@@ -364,19 +374,63 @@ def _mode(item, stage, index):
     return "development"
 
 
+def assisting(job):
+    return bool(job.get("continuous") or job.get("runs") or job.get("sent") or job.get("thread")
+                or job.get("movedWork") or job.get("lastTurn"))
+
+
+def checklist_item(job):
+    return next(((i, row["step"]) for i,row in enumerate(job.get("approved",()),1)
+                 if row["status"] != "completed"), None)
+
+
 def team_request(job):
     extra = job.get("instructions")
-    return job["prompt"] + ("\n\nAdditional instructions\n" + extra if extra else "")
+    request = job["prompt"] + ("\n\nAdditional instructions\n" + extra if extra else "")
+    if not assisting(job):
+        return request
+    target = "Work only on the remaining work. Check existing progress first. Do not repeat completed work."
+    if job.get("continuous") and (pending := checklist_item(job)):
+        target = (f"Work only on checklist item {pending[0]} of {len(job['approved'])}.\n{pending[1]}\n"
+                  "Do not advance the checklist, repeat completed items or start later items.")
+    return (target + "\nKeep the original task on hold. Respect its restrictions and all approval gates."
+            "\n\nOriginal request for context\n" + request).strip()
+
+
+def _release_original(ws,item,jobs=None):
+    """A user review releases the original manual task. No turn or checklist advance is implied."""
+    if not item.get("assists"):
+        return item,jobs
+    values = list(ws.jobs if jobs is None else jobs)
+    for i,job in enumerate(values):
+        if job["id"] == item["assists"] and job.get("reviewTeam") == item["id"]:
+            values[i] = {k:v for k,v in job.items() if k != "reviewTeam"}
+            return {k:v for k,v in item.items() if k != "assists"},values
+    raise ValueError("The original task changed. Review the queue.")
 
 
 def split_hold(ws, job):
     import queue_policy
     if reason := queue_policy.selection_hold(job, ws.settings["profile"]):
+        return {"Already running":"Pause the running task and wait for it to stop before splitting.",
+                "Already scheduled":"Pause this scheduled task before splitting.",
+                "Already finished":"This task is finished. Select an unfinished task or create a new one.",
+                "Other profile":"Change to the task’s profile under Account → Profile."}.get(reason,reason)
+    support = assisting(job)
+    if reason := task_control.transfer_hold(ws.jobs, job, assisting=support):
         return reason
-    if reason := task_control.transfer_hold(ws.jobs, job):
-        return reason
-    if job.get("runs") or job.get("sent") or job.get("thread") or job.get("movedWork"):
-        return "Use a new independent request. Duplicate the task first to keep previous work separate."
+    if support:
+        if job["state"] not in ("Staged","Paused"):
+            return "Pause this task or choose Queue selected before starting a team for the remaining work."
+        if not job.get("queueProject"):
+            return "Use Assign project… to link this task to its working folder first."
+        if job.get("limitTokens"):
+            return "This existing task has a lifetime token cap. Keep that limit and finish it as one task."
+        if job.get("continuous"):
+            if job["continuous"] != job.get("queueProject") or ws.checklist_changed(job):
+                return "The project or checklist changed. Review the original task first."
+            if not checklist_item(job):
+                return "This checklist is complete. Select unfinished work."
     if job.get("pc") or job.get("limitPercent") or job.get("testCommand") or task_payment(job) == "api_only":
         return "Review task settings. Teams use a combined token cap without desktop access, paid usage or automatic tests."
     if len(team_request(job)) > TEXT_FIELDS["details"]:
@@ -385,7 +439,7 @@ def split_hold(ws, job):
 
 
 def split_task(ws, key, ident, expected, roles, parallel, budget, automatic=False):
-    """Replace one unsent job with a reviewed team. Keep its ID for the final handover."""
+    """Convert fresh work or hold a started task while a team tackles its next step."""
     import queue_policy
     with ws.lock:
         source = next((j for j in ws.jobs if j["id"] == ident), None)
@@ -419,10 +473,15 @@ def split_task(ws, key, ident, expected, roles, parallel, budget, automatic=Fals
         item, batch = _prepare_batch(ws, project, item, folders, folder=source["folder"], team=True,
                                      roles=roles, parallel=parallel, budget=budget, automatic=automatic,
                                      model=source.get("selectedModel",""), source=source)
-        batch[-1]["id"] = item["work"][-1] = ident
         batch[-1]["title"] = source["title"] + " · Combined report"
-        if source.get("pastChats"):
-            batch[-1]["pastChats"] = source["pastChats"]
+        if assisting(source):
+            _require(key == source["queueProject"], "Keep the team with the original project.")
+            item["assists"] = ident
+            batch.append(dict(source,reviewTeam=item["id"]))
+        else:
+            batch[-1]["id"] = item["work"][-1] = ident
+            if source.get("pastChats"):
+                batch[-1]["pastChats"] = source["pastChats"]
         records[item["id"]] = item
         pos = ws.jobs.index(source)
         jobs = ws.jobs[:pos] + batch + ws.jobs[pos+1:]
@@ -547,6 +606,12 @@ def hold(ws, job):
     if (not item or item.get("status") != "Queued" or job["id"] not in item.get("work", ())
             or not key.startswith(job["profile"] + "/")):
         return "Review this task in Projects → Roadmap"
+    if item.get("assists"):
+        original = next((j for j in ws.jobs if j["id"] == item["assists"]),None)
+        if (not original or original.get("reviewTeam") != item["id"] or original.get("queueProject") != key
+                or original["state"] not in ("Staged","Paused") or ws.checklist_changed(original)
+                or team_request(original) != item["details"]):
+            return "The original task or checklist changed. Close the team and review the remaining work."
     if job["folder"] not in inventory.project_folders(ws, key):
         return "Roadmap project or folder unavailable · refresh or restore it in Projects"
     fallback = project_rule(ws.settings, job["profile"], job["folder"])["fallback"]
@@ -742,5 +807,6 @@ def close_batch(ws, key, expected):
             if job["id"] in item["work"] and job["state"] != "Done":
                 job = dict(job, state="Paused", auto=False, once=False, boardClosed=True)
             jobs.append(job)
+        item,jobs = _release_original(ws,item,jobs)
         proposal = {k: v for k, v in item.items() if k not in ("split", "readers")}
         _replace(ws, key, proposal, jobs, work=[], status="Proposed", budget=0, team=False)

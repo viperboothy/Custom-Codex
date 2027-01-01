@@ -143,6 +143,105 @@ class SplitTests(unittest.TestCase):
         self.assertFalse(self.ws.jobs)
         roadmap.validate(self.ws.settings,self.ws.jobs)
 
+    def staged_checklist(self):
+        steps = [dict(step=f"Finished {n}",status="completed") for n in range(14)]
+        steps += [dict(step=step,status="pending") for step in ("Review the installer", "Test on hardware", "Publish")]
+        self.ws.settings["checklists"][self.key] = deepcopy(steps)
+        self.job.pop("limitTokens",None)
+        self.job.update(state="Staged", auto=True, thread="conversation", runs=14, lastTurn="prior",
+                        continuous=self.key, approved=steps, codexTokens=240, turnHistory=[{"tokens":240}])
+        self.expected = queue_policy.selection_token(self.job,self.ws.settings)
+        return deepcopy(self.job)
+
+    def test_checklist_team_preserves_progress_and_holds_original_until_review(self):
+        original = self.staged_checklist()
+        ws = self.ws
+        ids = self.split(automatic=True)
+        self.assertNotIn(original["id"],ids)
+        parent = next(j for j in ws.jobs if j["id"]==original["id"])
+        item = self.case.rows[parent["reviewTeam"]]
+        self.assertEqual(parent,dict(original,reviewTeam=item["id"]))
+        self.assertEqual(recovery.read_queue(ws.file.read_bytes())["jobs"],ws.jobs)
+        for j in roadmap.members(item,ws.jobs):
+            self.assertIn("15 of 17",j["prompt"])
+            self.assertIn("Review the installer",j["prompt"])
+            self.assertNotIn("Test on hardware",j["prompt"])
+            self.assertEqual(j["thread"],"")
+            self.assertFalse(j.get("continuous"))
+        self.assertIn("team",ws.route(parent).reason)
+        self.assertIn("team",queue_policy.selection_hold(parent,"Local"))
+        for op in ("run","remove","auto","duplicate"):
+            with self.assertRaisesRegex(ValueError,"team"):
+                ws.change(dict(op=op,id=parent["id"]))
+        ws.schedule("Local")
+        lead=ws.active
+        self.case.complete(lead,answer="Check installer")
+        item=self.case.rows[item["id"]]
+        roadmap.confirm_step(ws,self.key,item,lead.job["id"],1,"Reviewed",["Read scripts","Read tests"])
+        ws.schedule("Local")
+        self.assertEqual(len(ws.runs),2)
+        for run in tuple(ws.runs):
+            self.case.complete(run)
+        ws.schedule("Local")
+        self.case.complete(ws.active)
+        ws.schedule("Local")
+        self.assertFalse(ws.runs)
+        item=self.case.rows[item["id"]]
+        roadmap.transition(ws,self.key,item,"Implemented","I reviewed the combined report")
+        self.assertEqual(next(j for j in ws.jobs if j["id"]==original["id"]),original)
+        self.assertEqual(ws.settings["checklists"][self.key],original["approved"])
+        ws.schedule("Local")
+        self.assertFalse(ws.runs)
+        roadmap.validate(ws.settings,ws.jobs)
+
+    def test_cancelling_assistance_restores_original_and_failed_save_is_atomic(self):
+        original=self.staged_checklist()
+        with patch.object(self.ws,"save",side_effect=OSError("No space")):
+            with self.assertRaises(OSError):
+                self.split()
+        self.assertEqual(self.ws.jobs,[original])
+        self.split()
+        item=next(iter(self.case.rows.values()))
+        with self.assertRaises(ValueError):
+            self.split()
+        broken=deepcopy(self.ws.jobs)
+        next(j for j in broken if j["id"]==original["id"]).pop("reviewTeam")
+        with self.assertRaises(ValueError):
+            roadmap.validate(self.ws.settings,broken)
+        roadmap.close_batch(self.ws,self.key,item)
+        self.assertEqual(self.ws.jobs,[original])
+        roadmap.validate(self.ws.settings,self.ws.jobs)
+
+    def test_changing_the_checklist_invalidates_review_and_stops_dispatch(self):
+        self.staged_checklist()
+        self.ws.settings["checklists"][self.key][14]["step"]="Replacement"
+        with self.assertRaisesRegex(ValueError,"checklist"):
+            self.split()
+        self.job["approved"]=deepcopy(self.ws.settings["checklists"][self.key])
+        with self.assertRaisesRegex(ValueError,"changed"):
+            self.split()
+        self.expected=queue_policy.selection_token(self.job,self.ws.settings)
+        ids=self.split(automatic=True)
+        self.ws.settings["checklists"][self.key][14]["step"]="Revised"
+        lead=next(j for j in self.ws.jobs if j["id"]==ids[0])
+        self.assertIn("checklist",roadmap.hold(self.ws,lead))
+        self.ws.schedule("Local")
+        self.assertFalse(self.ws.runs)
+
+    def test_paused_partial_work_can_get_assistance_but_active_or_locked_work_cannot(self):
+        self.job.pop("limitTokens",None)
+        self.job.update(state="Paused",runs=1,thread="conversation",lastTurn="prior")
+        for flag in (dict(state="Running"),dict(state="Queued",auto=True),dict(ownerHold=True),
+                     dict(sharedChat={"id":"shared"}),dict(limitTokens=2000),dict(dependsOn=["unverified"])):
+            self.assertTrue(roadmap.split_hold(self.ws,dict(self.job,**flag)))
+        self.expected=queue_policy.selection_token(self.job,self.ws.settings)
+        original=deepcopy(self.job)
+        self.split()
+        item=next(iter(self.case.rows.values()))
+        self.assertIn("remaining work",item["details"])
+        roadmap.close_batch(self.ws,self.key,item)
+        self.assertEqual(self.ws.jobs,[original])
+
 
 @unittest.skipUnless(os.getenv("CC_TEST_QT")=="1","Requires private Qt")
 class TeamDialog(unittest.TestCase):
@@ -174,4 +273,129 @@ class TeamDialog(unittest.TestCase):
         x.pump()
         self.assertEqual(len(x.ws.jobs),5,box.error.text())
         self.assertFalse(x.ws.settings["enabled"])
+        self.assertFalse(x.ws.active)
+
+    def test_queue_and_checked_row_open_next_checklist_step_directly(self):
+        from PySide6.QtCore import QTimer
+        from queue_agents import SplitTask
+        from queue_selection import StartReview
+        x = test_project_setup.ProjectWidgets()
+        self.addCleanup(x.doCleanups)
+        x.setUp()
+        project=x.dashboard.selection
+        key=project["key"]
+        x.ws.change(dict(op="add",folder=x.folder,queueProject=key,auto=False,
+                         pc=False,title="Continuous work",prompt="Check the current item."))
+        steps=[dict(step="Previous step",status="completed"),dict(step="Current step",status="pending")]
+        x.ws.settings["checklists"][key]=steps
+        x.ws.jobs[0].update(continuous=key,approved=deepcopy(steps),state="Staged",auto=True,runs=1)
+        x.home.go(1)
+        x.home.refresh()
+        q=x.home.queue
+        q.select_job(x.ws.jobs[0]["id"])
+        x.pump()
+        seen=[]
+        def cancel_team():
+            box=x.home.active_dialog
+            if isinstance(box,SplitTask):
+                seen.append(box.job["id"])
+                box.reject()
+        for select in (False,True):
+            q.table.set_selecting(select)
+            if select:q.table.mark_all()
+            x.pump()
+            self.assertTrue(q.split_agents.isEnabled())
+            self.assertTrue(q.split_agents.visibleRegion().contains(q.split_agents.rect().center()))
+            QTimer.singleShot(0,cancel_team)
+            q.split_agents.click()
+            self.assertEqual(seen.pop(),x.ws.jobs[0]["id"])
+        chooser=StartReview(x.home,q.jobs,"Project",False)
+        self.addCleanup(chooser.close)
+        chooser.show()
+        x.pump()
+        self.assertFalse(chooser.split_btn.isEnabled())
+        chooser.mark_all(True)
+        x.pump()
+        self.assertTrue(chooser.split_btn.isEnabled())
+        self.assertTrue(chooser.split_btn.visibleRegion().contains(chooser.split_btn.rect().center()))
+        QTimer.singleShot(0,cancel_team)
+        chooser.split_btn.click()
+        self.assertEqual(seen.pop(),x.ws.jobs[0]["id"])
+        chooser.close()
+        q.table.set_selecting(False)
+        box=SplitTask(x.home,q.selected)
+        self.addCleanup(box.close)
+        box.show()
+        x.pump()
+        self.assertIn("token",box.error.text())
+        self.assertIn("2 of 2",box.brief.toPlainText())
+        self.assertIn("Current step",box.brief.toPlainText())
+        box.tokens.setValue(150000)
+        self.assertTrue(box.save_btn.isEnabled(),box.error.text())
+        self.assertFalse(box.auto.isEnabled())
+        box.save_btn.click()
+        x.home.refresh()
+        x.pump()
+        self.assertEqual(len(x.ws.jobs),5,box.error.text())
+        original=x.ws.jobs[-1]
+        q.select_job(original["id"])
+        x.pump()
+        self.assertEqual(q.split_agents.text(),"Review team…")
+        from roadmap_ui import Board
+        reviewed=[]
+        def inspect(board):
+            reviewed.append((board.item["id"],board.details.toPlainText()))
+            return 0
+        with patch.object(Board,"exec",inspect):
+            q.split_agents.click()
+        self.assertEqual(reviewed[0][0],original["reviewTeam"])
+        self.assertIn("Original task on hold",reviewed[0][1])
+        self.assertFalse(q.run.isEnabled())
+        self.assertFalse(q.remove.isEnabled())
+        self.assertIn("team",q.reason.full_text)
+        self.assertFalse(x.ws.active)
+
+    def test_split_from_task_picker_does_not_start_or_share_the_others(self):
+        from queue_agents import SplitTask
+        from queue_selection import StartReview
+        from PySide6.QtCore import Qt
+        x=test_project_setup.ProjectWidgets()
+        self.addCleanup(x.doCleanups)
+        x.setUp()
+        key=x.dashboard.selection["key"]
+        for title in ("Review", "Preserve"):
+            x.ws.change(dict(op="add",folder=x.folder,queueProject=key,auto=False,pc=False,
+                             title=title,prompt="Review small display."))
+        other=deepcopy(x.ws.jobs[-1])
+        x.home.refresh()
+        q=x.home.queue
+        x.home.go(1)
+        q.table.set_grouped(True)
+        x.pump()
+        q.table.selectRow(next(iter(q.table.records.headings)))
+        x.pump()
+        self.assertTrue(q.split_agents.isEnabled())
+        choices=[]
+        def inspect(box):
+            choices.append(len(box.jobs))
+            return 0
+        with patch.object(StartReview,"exec",inspect):
+            q.split_agents.click()
+        self.assertEqual(choices,[2])
+        chooser=StartReview(x.home,q.jobs,"Project")
+        self.addCleanup(chooser.close)
+        self.assertFalse(chooser.split_btn.isEnabled())
+        chooser.mark_all(False)
+        row=next(i for i,j in enumerate(q.jobs) if j["title"]=="Review")
+        chooser.items.item(row).setCheckState(Qt.CheckState.Checked)
+        def create(dialog):
+            dialog.tokens.setValue(10000)
+            dialog.save_btn.click()
+            return dialog.result()
+        with patch.object(SplitTask,"exec",create):
+            chooser.split_btn.click()
+            x.pump()
+        self.assertEqual(len(x.ws.jobs),5)
+        self.assertEqual(x.ws.jobs[-1],other)
+        self.assertEqual(q.selected["boardStage"],"lead")
         self.assertFalse(x.ws.active)

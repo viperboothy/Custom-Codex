@@ -10,7 +10,7 @@ from chat_tools_ui import Notebook
 from chat_context import note_values
 from chat_state import task_order
 from locations import HOME
-from project_table import Table
+from project_table import Table, completed_queue
 from task_stats import display_status
 from queue_selection import StartReview
 from project_wizard import ProjectWizard
@@ -22,8 +22,17 @@ from ui_parts import (Combo, ReadDialog, button, clipped, col, label, layout, li
                       now_text, panel, row, scroller, separator)
 
 
+def queue_completion(project):
+    total = completed_queue(project)
+    if not total:
+        return ""
+    return "Task complete" if total == 1 else f"All {total} tasks complete"
+
+
 def browser_text(project):
     lines = [project["name"], project["profile"] + " · " + project["status"]]
+    if complete := queue_completion(project):
+        lines.append("Queue · " + complete)
     if project.get("checklistStatus"):
         lines.append("Project checklist · " + project["checklistStatus"])
         if project.get("checklistDetail"):
@@ -156,6 +165,8 @@ class Dashboard(QWidget):
                              "Saved notes about the build, decisions and remaining work")
         detail.addLayout(row((self.name, 1), self.memory, self.overview))
         self.meta = label("", "muted", wrap=True)
+        self.queue_summary = label("", "tag", wrap=True)
+        detail.addWidget(self.queue_summary)
         self.queue_tasks = button("Open in queue", self.view_tasks, "link",
                                   "Select tasks in this project to queue, start or open individually")
         self.queue_tasks.hide()
@@ -424,6 +435,9 @@ class Dashboard(QWidget):
         if checklist and checklist != status:
             status = "Checklist · " + checklist + "   ·   " + status
         self.meta.setText(status + "   ·   " + now_text(p["updated"]))
+        complete = queue_completion(p)
+        self.queue_summary.setText(complete)
+        self.queue_summary.setVisible(bool(complete))
         reason = p.get("checklistDetail")
         self.checklist_note.setVisible(bool(reason))
         if reason:

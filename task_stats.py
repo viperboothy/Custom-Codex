@@ -36,6 +36,8 @@ def _check_status(job):
 def task_status(job, jobs_by_id=None):
     """Describe one task for display only. Project files and free text are never task evidence."""
     state = job["state"]
+    if job.get("reviewTeam"):
+        return "Paused", "Original on hold for its agent team"
     if state == "Paused" or job.get("ownerHold") or job.get("limitReason"):
         return state, ("Manual review only" if job.get("ownerHold") else job.get("limitReason") or "")
     after = job.get("sharedChat", {}).get("after")
@@ -80,7 +82,30 @@ def task_status(job, jobs_by_id=None):
                 f"{done}/{len(steps)} {source} steps")
     if job.get("testCommand") or job.get("webCheck"):
         return "Completed", "Required checks passed"
+    if confirmation_choice(job) is False:
+        return "Completed", "Marked complete by you"
     return "Turn finished", ""
+
+
+def confirmation_choice(job):
+    """True to mark this run, False to undo its mark, None for ineligible tasks."""
+    if (job["state"] != "Done" or not job.get("id") or type(job.get("runs")) is not int or job["runs"] <= 0
+            or job.get("boardTask") or job.get("reviewTeam") or job.get("ownerHold") or job.get("limitReason")
+            or job.get("approved") or job.get("plan") or job.get("testCommand") or job.get("webCheck")
+            or _check_status(job)[0]):
+        return None
+    mark = job.get("ownerCompletion")
+    return not (mark == [job["id"], job["runs"]] and type(mark[1]) is int)
+
+
+def confirm_turn(job, value):
+    if type(value) is not bool or value is not confirmation_choice(job):
+        raise ValueError("Select a finished reply with no task checklist or required checks.")
+    if value:
+        job["ownerCompletion"] = [job["id"], job["runs"]]
+        return "Marked complete by you. Project checks are unchanged."
+    job.pop("ownerCompletion")
+    return "Your completion mark was removed. The finished reply stays in the queue."
 
 
 def shared_label(job):

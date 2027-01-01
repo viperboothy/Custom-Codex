@@ -16,7 +16,7 @@ USER = Qt.ItemDataRole.UserRole
 CHECKED = Qt.CheckState.Checked
 
 
-def open_board(home, project=None, *, text="", thread="", folder=""):
+def open_board(home, project=None, *, text="", thread="", folder="", selected=None):
     """Chat can open a prefilled proposal without changing its thread or submitting a task."""
     profile = home.state["settings"]["profile"]
     options = [p for p in home.dashboard.projects if p["profile"] == profile]
@@ -51,7 +51,7 @@ def open_board(home, project=None, *, text="", thread="", folder=""):
             home.note("Proposal saved in " + project["name"] + " · Projects → Roadmap")
             return True
         return False
-    return home.dialog(Board, project)
+    return home.dialog(Board, project, selected) if selected else home.dialog(Board, project)
 
 
 def _field(body, name, placeholder, value):
@@ -271,7 +271,7 @@ def _status(item, jobs):
 
 
 class Board(Dialog):
-    def __init__(self, home, project):
+    def __init__(self, home, project, selected=None):
         super().__init__(home, "Project roadmap", 705, None)
         self.home, self.key, self.project = home, project["key"], project
         self.signature = None
@@ -329,7 +329,7 @@ class Board(Dialog):
         self.search.textChanged.connect(self.populate)
         self.filter.currentIndexChanged.connect(self.populate)
         self.milestone.currentIndexChanged.connect(self.populate)
-        self.refresh()
+        self.refresh(selected)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.start(1000)
@@ -417,6 +417,10 @@ class Board(Dialog):
             detail.append(f"{self.progress.value()} of {self.progress.maximum()} tasks returned")
         self.summary.setText("  ·  ".join(t for t in detail if t))
         contents = []
+        if item.get("assists"):
+            contents.append("Original task on hold\nReview the combined report in Activity. Choose Accept work "
+                            "when satisfied, or close the batch in Activity to cancel it. The original task needs "
+                            "a manual start afterward. The team cannot mark checklist items complete.")
         for title, text in (("Details", item["details"]), ("Completion criteria", item["criteria"]),
                             ("Restrictions", item["restrictions"]), ("Steps", roadmap.step_lines(item["steps"])),
                             ("Prerequisites", "\n".join(self.records[k]["title"] for k in item["dependencies"])),

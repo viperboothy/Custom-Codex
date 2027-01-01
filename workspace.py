@@ -401,6 +401,8 @@ class Workspace:
         return ''
 
     def route(self, job, report=None, by_id=None):
+        if job.get("reviewTeam"):
+            return Route("", roadmap.TEAM_HOLD)
         if job.get("sharedChat") and job["state"] != "Done" and (why := shared_chat.hold(self, job, by_id)):
             return Route("", why)
         if job.get("boardTask") and (why := roadmap.hold(self, job)):
@@ -1360,6 +1362,8 @@ class Workspace:
                 job = next((j for j in self.jobs if j['id'] == data['id']), None)
                 if not job:
                     raise ValueError('Task no longer exists.')
+                if job.get("reviewTeam") and op not in ("up", "down"):
+                    raise ValueError(roadmap.TEAM_HOLD)
                 if job.get("boardTask"):
                     roadmap.guard(self, job, data)
                 if op == "queue_project":
@@ -1385,7 +1389,8 @@ class Workspace:
                     return
                 if job.get("ownerHold") and op not in ("up", "down", "remove"):
                     raise ValueError("Locked for manual review. Release the hold from More first.")
-                if op in ('configure', 'duplicate', 'pause_after', 'clear_changes', 'task_spend', 'task_limits'):
+                if op in ('configure', 'duplicate', 'pause_after', 'clear_changes', 'task_spend', 'task_limits',
+                          'confirm_task'):
                     before = deepcopy(job)
                     events = self.events.copy()
                     try:

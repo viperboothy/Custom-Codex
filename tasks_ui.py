@@ -727,7 +727,9 @@ class QueuePage(QWidget):
         self.batch_bar.hide()
         left.addWidget(self.batch_bar)
         self.reason = QueueLine("Queue is empty", "muted")
-        left.addLayout(row((self.reason, 1), self.assign, self.open_chat, self.open_project, gap=6))
+        self.split_agents = button("Split into agents…", self.split_task, "compact",
+                                   "Choose one unfinished task to plan a team")
+        left.addLayout(row((self.reason, 1), self.split_agents, self.assign, self.open_chat, self.open_project, gap=6))
         left.addWidget(separator())
         self.caption = QueueLine("Task output", "subhead")
         self.web = button("Preview", lambda: self.website(True), "link")
@@ -795,6 +797,27 @@ class QueuePage(QWidget):
     def checked_jobs(self):
         return [j for j in self.jobs if j["id"] in self.table.checked]
 
+    def split_task(self):
+        from queue_agents import open_team
+        if self.table.records.selecting:
+            chosen = self.checked_jobs()
+            if len(chosen) == 1:
+                open_team(self.home, chosen[0])
+        elif self.selected:
+            open_team(self.home, self.selected)
+        else:
+            block = self.table.records.headings.get(self.table.currentIndex().row())
+            jobs = [j for j in self.jobs if not block or j["groupKey"] == block.key]
+            if jobs:
+                self.home.dialog(StartReview, jobs, block.name if block else "Select one task to split", False)
+
+    def show_team_action(self, job):
+        reviewing = bool(job and (job.get("reviewTeam") or job.get("boardTask")))
+        self.split_agents.setText("Review team…" if reviewing else "Split into agents…")
+        self.split_agents.setEnabled(bool(job or (self.jobs and not self.table.records.selecting)))
+        self.split_agents.setToolTip("Open the plan, assignments and results in Roadmap and goals" if reviewing
+                                     else "Select one unfinished task. Expand the project if its tasks are hidden.")
+
     def stage_tasks(self):
         settings = self.home.state["settings"]
         tokens = [queue_policy.selection_token(j, settings) for j in self.checked_jobs()]
@@ -816,6 +839,7 @@ class QueuePage(QWidget):
     def show_selection(self, current):
         jobs = self.checked_jobs()
         count = len(jobs)
+        self.show_team_action(jobs[0] if count == 1 else None)
         total = len(self.table.records.eligible)
         enabled = self.home.state["settings"]["enabled"]
         self.select_all.setEnabled(count < total)
@@ -829,6 +853,8 @@ class QueuePage(QWidget):
         self.caption.update_text("Selected tasks")
         if not total:
             text = "No selectable tasks in view. Try All tasks or expand a project."
+        elif count == 1:
+            text = "One task selected · choose Split into agents to review a team."
         elif current and current.get("selectionHold"):
             text = current["title"] + " · " + current["selectionHold"]
         elif not enabled:
@@ -880,6 +906,7 @@ class QueuePage(QWidget):
                 row["turnClock"], row["timeDetail"] = task_stats.timing(job)
             row["waitDetail"] = task_stats.waiting_details(job, state)
             row["canPrioritize"] = (job["profile"] == profile and job["state"] != "Done" and not job.get("ownerHold")
+                                    and not job.get("reviewTeam")
                                     and not (job.get("boardClosed") or in_batch(state["settings"], job))
                                     and (job["state"] == "Running" or not job.get("nextSettings")))
             row["folderPriority"] = project_rule(state["settings"],job["profile"],job["folder"])["priority"]
@@ -1046,8 +1073,9 @@ class QueuePage(QWidget):
         menu = QMenu(self)
         current = job["profile"] == self.home.state["settings"]["profile"]
         menu.addAction("Move task to…", lambda: self.home.dialog(MoveTask, job))
-        from queue_agents import SplitTask
-        menu.addAction("Split into agents…", lambda: self.home.dialog(SplitTask, job))
+        from queue_agents import open_team
+        if not (job.get("reviewTeam") or job.get("boardTask")):
+            menu.addAction("Split into agents…", lambda: open_team(self.home, job))
         if job.get("pastChats"):
             history = menu.addMenu("Previous chats")
             for i, prior in enumerate(reversed(job["pastChats"]), 1):
@@ -1061,13 +1089,17 @@ class QueuePage(QWidget):
             from roadmap_ui import open_board
             menu.addAction("View roadmap and agents…",
                            lambda: open_board(self.home, {"key": job["queueProject"]}))
+        confirm = task_stats.confirmation_choice(job)
+        if current and confirm is not None:
+            menu.addAction("Mark task complete…" if confirm else "Undo task completion…",
+                           lambda: self.confirm_task(job, confirm))
         if current and not closed and job["state"] == "Paused" and not job.get("nextSettings") and not job.get("limitComplete"):
             menu.addAction("Release manual hold…" if job.get("ownerHold") else "Lock for manual review…",
                            lambda: self.owner_hold(job))
         if job["state"] == "Running":
             menu.addAction("Cancel pause after turn" if job.get("pauseAfter") else "Pause after this turn",
                            lambda: self.home.change("pause_after", id=job["id"])).setEnabled(current)
-        if current and not job.get("ownerHold"):
+        if current and not job.get("ownerHold") and not job.get("reviewTeam"):
             if (job.get("sharedChat") and not job.get("sent") and not job.get("lastTurn")
                     and job["state"] not in ("Running", "Done")):
                 menu.addAction("Leave shared chat…", lambda: self.leave_shared(job))
@@ -1093,6 +1125,14 @@ class QueuePage(QWidget):
                    "chat when started. Earlier tasks and their chat history stay linked.",
                    "Leave shared chat"):
             self.home.change("leave_shared", id=job["id"], expected=job["sharedChat"])
+
+    def confirm_task(self, job, value):
+        from task_control import revision
+        title = "Mark task complete" if value else "Undo task completion"
+        detail = ("This records your review of this reply. Project checks and release approval stay separate."
+                  if value else "This restores Turn finished. It leaves the work and its chat in place.")
+        if message(self, title + "?", job["title"] + "\n\n" + detail, title):
+            self.home.change("confirm_task", id=job["id"], expected=revision(job), value=value)
 
     def owner_hold(self, job):
         locked = job.get("ownerHold", False)
@@ -1123,6 +1163,7 @@ class QueuePage(QWidget):
         if selecting:
             job = None
         self.selected = job
+        self.show_team_action(job)
         self.more_actions.setEnabled(bool(job))
         self.assign.setVisible(bool(job))
         self.limits.setVisible(bool(job and job["profile"] == self.home.state["settings"]["profile"]
@@ -1262,6 +1303,10 @@ class QueuePage(QWidget):
             note += "   ·   " + job["waitDetail"]
         if shared := task_stats.shared_label(job):
             note += "   ·   " + shared
+        if job.get("reviewTeam"):
+            note = "On hold for the agent team · review its report or close the batch"
+            for control in (self.run, self.auto, self.pause, self.rule, self.model, self.assign, self.remove, self.limits):
+                control.setEnabled(False)
         # Never bury a prompt for approval or the reason work is waiting
         # behind three live counters. The full details remain accessible.
         detail = "   ·   ".join(filter(None, (note, limits)))

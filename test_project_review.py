@@ -19,6 +19,33 @@ class CompletionEvidence(unittest.TestCase):
         self.file.write_text(text,encoding="utf8")
         return review.inspect_folder(str(self.folder))
 
+    def test_confirmed_turn_is_specific_to_one_task_and_run(self):
+        job = dict(id="a", runs=2, state="Done", prompt="Request")
+        task_stats.confirm_turn(job, True)
+        self.assertEqual(task_stats.task_status(job), ("Completed", "Marked complete by you"))
+        for change in (dict(id="b"), dict(runs=3), dict(ownerCompletion=True)):
+            self.assertEqual(task_stats.task_status(dict(job, **change))[0], "Turn finished")
+        self.assertEqual(task_stats.task_status(dict(job, state="Running"))[0], "Running")
+        self.assertEqual(task_stats.task_status(dict(job, testCommand="pytest"))[0], review.TESTING)
+        self.assertEqual(task_stats.task_status(dict(job, plan=[dict(status="pending")]))[0], review.PARTIAL)
+        task_stats.confirm_turn(job, False)
+        self.assertNotIn("ownerCompletion", job)
+        self.assertEqual(task_stats.task_status(job)[0], "Turn finished")
+
+    def test_completion_cannot_replace_missing_evidence_or_approve_work(self):
+        for change in (dict(state="Review"),dict(state="Staged"),dict(state="Failed"),dict(runs=0),
+                       dict(testCommand="pytest"),dict(testResult="Failed"),dict(webCheck="auto"),
+                       dict(plan=[dict(status="pending")]),dict(approved=[dict(status="completed")]),
+                       dict(boardTask="x"),dict(ownerHold=True),dict(reviewTeam="hold")):
+            with self.subTest(change=change):
+                job = dict(dict(id="a", runs=1, state="Done"), **change)
+                with self.assertRaises(ValueError):
+                    task_stats.confirm_turn(job, True)
+                self.assertNotIn("ownerCompletion", job)
+        for value in (0, 1, "", "true", None, False):
+            with self.assertRaises(ValueError):
+                task_stats.confirm_turn(dict(id="a", runs=1, state="Done"), value)
+
     def test_status_is_distinct_from_finished_model_turn(self):
         rec=self.read("Release remains blocked.\n- [x] Implement view\n- [ ] Physical trial\n- [ ] Owner approval")
         job={"state":"Done"}

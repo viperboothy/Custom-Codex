@@ -123,6 +123,60 @@ class Desktop(gh.Signed, unittest.TestCase):
         self.assertIn("Project · Blocked", check.summary.text())
         self.assertFalse(check.continue_btn.isEnabled())
 
+    def test_owner_can_complete_a_finished_reply_without_clearing_release_gates(self):
+        from PySide6.QtWidgets import QMenu
+        from dashboard import browser_text
+        import task_stats, task_control
+        self.path.write_text("Release remains blocked.\n- [x] Ready\n- [ ] Physical trial")
+        for title in ("First", "Second"):
+            self.ws.change(dict(op="add", folder=str(self.root), title=title, auto=False, pc=False, prompt=title))
+            self.ws.jobs[-1].update(state="Done", runs=1)
+        job, other = self.ws.jobs
+        other.update(plan=[dict(step="Check layout", status="completed")])
+        self.ws.catalog_revision += 1
+        self.load().close()
+        key = self.project["key"]
+        self.home.go(1)
+        queue = self.home.queue
+        def action(title):
+            self.home.refresh()
+            queue.select_job(job["id"])
+            with patch.object(QMenu,"popup"):
+                queue.actions_menu()
+            return next(a for a in queue.findChildren(QMenu)[-1].actions() if a.text() == title)
+        request = dict(op="confirm_task", id=job["id"], value=True, expected=task_control.revision(job))
+        with patch.object(self.ws,"save",side_effect=OSError("Full")), self.assertRaises(OSError):
+            self.ws.change(request)
+        self.assertNotIn("ownerCompletion", job)
+        with patch("tasks_ui.message",return_value=False):
+            action("Mark task complete…").trigger()
+        self.assertNotIn("ownerCompletion", job)
+        with patch("tasks_ui.message",return_value=True):
+            action("Mark task complete…").trigger()
+        with self.assertRaises(ValueError):
+            self.ws.change(request)
+        saved = recovery.read_queue(self.ws.file.read_bytes())
+        self.assertEqual(task_stats.task_status(saved["jobs"][0]), ("Completed","Marked complete by you"))
+        self.assertNotIn("ownerCompletion", other)
+        self.home.go(0)
+        self.home.refresh()
+        self.dash.open_project(key)
+        self.assertIn("All 2 tasks complete", self.dash.queue_summary.text())
+        self.assertIn("All 2 tasks complete", browser_text(self.dash.selection))
+        self.assertIn("2/2 tasks complete", self.dash.table.currentIndex().siblingAtColumn(0).data())
+        self.assertIn("Blocked",self.dash.meta.text())
+        self.assertEqual(self.dash.selection["progress"],(1,2,"Project file"))
+        self.home.go(1)
+        with patch("tasks_ui.message",return_value=True):
+            action("Undo task completion…").trigger()
+        self.home.go(0)
+        self.home.refresh()
+        self.dash.open_project(key)
+        self.assertTrue(self.dash.queue_summary.isHidden())
+        self.assertEqual(task_stats.task_status(job)[0], "Turn finished")
+        self.assertEqual(job["runs"], 1)
+        self.assertFalse(self.ws.active)
+
     def test_one_folder_has_distinct_task_statuses_and_a_separate_project_blocker(self):
         from PySide6.QtCore import Qt
         from dashboard import browser_text

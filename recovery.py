@@ -38,7 +38,8 @@ def identity(queue):
             "codexTokens", "codexDrops", "spentMicros", "unpricedTurns", "limitReason", "limitComplete",
             "missingAllowance", "missingTokens", "boardTask", "boardStage", "boardRole", "boardGate",
             "boardConfirmed", "boardPending", "boardDelegation", "boardEvidence", "boardReply", "chatMode",
-            "ownerHold", "unattended", "testCommand", "nextSettings", "instructions", "milestone", "sharedChat")
+            "ownerHold", "ownerCompletion", "unattended", "testCommand", "nextSettings", "instructions",
+            "milestone", "sharedChat")
     return dict(tasks=[{key: j.get(key) for key in keys} for j in queue["jobs"]],
                 policies={key: queue["settings"].get(key) for key in
                           ("reserve", "apiModel", "budget", "releasePlans", "permissionPolicy", *queue_policy.DEFAULTS, "queueUsage")},

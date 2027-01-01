@@ -10,13 +10,20 @@ Open a saved chat, follow a live reply, and send a correction without starting a
 
 ## Split a task into agents
 
-1. In **Queue**, select one independent project task that has never started. Choose **More → Split into agents…**. If the task is already scheduled, pause it first. For a task with prior work, review the original and make a fresh manual copy if appropriate.
-2. Set **Workers** from 2 to 8, the maximum to run together and the combined token limit. The limit is divided between the planning turn, the workers and the final report. Any existing task token cap remains the upper bound. Usage is measured after turns and can exceed the estimate.
-3. Open **Assignments**. Give each worker a distinct job. For example, one can check keyboard navigation while another reviews the tests. Workers start read-only. Tick **Allow edits** individually for development and describe the change each worker should make.
-4. Create the team. This replaces the original queue entry with the plan, the workers and one combined report. The report keeps the original task ID. Manual starts are the default. With the queue enabled you can choose to start the lead now and continue automatically after review.
-5. Review and edit the lead’s proposed assignments in **Projects → Roadmap and goals**. Workers wait for your approval. Check each result and any gaps in the combined report before marking the work verified.
+1. In **Queue → All tasks**, select one unfinished task and choose **Split into agents…** below the list. With **Select tasks** on, tick exactly one task. From **Projects → Select queue tasks** or **Start block**, tick one row and use the same button. Pause scheduled work first.
+2. Choose 2–8 **Workers**, set **Concurrent** and enter a **Combined Codex tokens** limit. The limit covers one planning turn, a turn per worker and one combined report. A fresh task’s original token cap remains the upper bound. Actual usage arrives after turns and can exceed estimates.
+3. Open **Assignments**. Give each worker a distinct job, for example checking keyboard navigation and reviewing tests. Workers start read-only. Tick **Allow edits** individually and describe the change each editor should make.
+4. Create the team. By default the app selects the new lead for a manual start. Enable the queue and choose **Run once** on the lead when ready. With the queue enabled you can instead tick **Start the lead now and continue automatically after my review** before creating the team.
+5. Choose **Review team… → Manage work…** on a team row or open **Projects → Roadmap and goals**. Read the lead’s plan and approve or revise the assignments. In manual mode, request the worker turns and then the combined report separately. In automatic mode, eligible workers and the report follow the approved plan.
 
-For parallel work, set **Queue → Max running** to at least two. Both the team and queue limits apply. Read-only workers on the same team can inspect one folder together. If a worker can change files, overlapping folders take turns. Choose separate project folders for parallel edits. Teams use included Codex allowance with individual approvals, desktop access off and no paid fallback. They can use more tokens and take longer than one agent on small or sequential tasks. Shared chats, linked tasks, checklists, automatic checks and jobs requiring separate review stay under their existing controls.
+**What happens to the original task**
+
+- A new, independent request becomes a team. The combined report keeps the original task ID.
+- For paused or staged work that already has a chat or prior turns, the team gets the request and its additional instructions. Previous messages stay in the original conversation. Include essential context in the assignments. For a checklist, only the next unfinished item goes to the team. The team cannot advance the checklist.
+- The existing task stays on hold throughout. Review the combined report in **Activity** and choose **Accept work…**, or choose **Close batch** in Activity to stop using the team. The original task keeps its earlier state, history, limits and Auto setting. Start it manually when ready. It checks the work before continuing. Closing a batch does not undo file changes.
+- A partial task with a lifetime token cap stays under that cap as a single task. Existing dependencies, pending approvals, shared chats, automatic checks and manual locks still apply. The dialog explains any hold.
+
+For parallel work, set **Queue → Max running** to at least two. Both the team and queue limits apply. Read-only workers on the same team can inspect one folder together. If a worker can change files, overlapping folders take turns. Choose separate project folders for parallel edits. Teams use included Codex allowance with individual approvals, desktop access off and no paid fallback. They can use more tokens and take longer than one agent on small or sequential tasks.
 
 ## Move a task between profiles
 
@@ -47,7 +54,9 @@ With the queue table focused, **Ctrl+click** adds or removes a row, **Shift+clic
 
 **Queue** uses each task’s own evidence. Select a row for details. A failed required test or browser check shows **Blocked** and names the check. A missing or failed prerequisite can block the task that needs it. Waiting for a running task, an allowance reset or an open slot is ordinary waiting. Paused jobs stay paused.
 
-**Awaiting testing** means a required result is missing or could not be verified. **Partially completed** shows unfinished plan or checklist steps. **Completed** means the task’s recorded steps or checks passed. **Turn finished** means the model finished its reply and there is no separate completion evidence. Review the result before treating it as verified.
+**Awaiting testing** means a required result is missing or could not be verified. **Partially completed** shows unfinished plan or checklist steps. **Completed** shows when the recorded steps or checks passed, or when you explicitly confirm a finished reply.
+
+For **Turn finished**, read the reply and use **More → Mark task complete…** if it meets your request. You can undo this mark from the same menu. **Projects** shows when all queue tasks are complete and keeps any outstanding project checks visible. Your mark applies only to that task and run. It cannot approve a release or override a required check.
 
 **Projects** keeps the overall checklist and release status. Open a project to see the file and available explanation, even while another task runs. For example, a pending hardware check can hold a release while a documentation task in the same folder is complete.
 

@@ -11,6 +11,7 @@ import inventory
 import project_spend
 import shared_chat
 import task_limits
+import task_stats
 from routing import PRIORITIES, PAID_RULES, project_rule, task_payment, PENDING
 import run_checks
 
@@ -76,13 +77,14 @@ def revision(job):
     return job["runs"], job.get("editVersion", 0), job["state"]
 
 
-def transfer_hold(jobs, job):
+def transfer_hold(jobs, job, *, assisting=False):
     """An assignment can cross profiles. Execution can move only as an independent unit."""
     if job["state"] == "Running":
         return "Wait for the running turn to finish or pause the task first."
     if job.get("ownerHold") or job.get("limitComplete") or job.get("nextSettings"):
         return "Review the manual hold, completed result or pending settings before moving."
-    if job.get("continuous") or job.get("boardTask") or job.get("boardClosed") or job.get("sharedChat"):
+    if ((job.get("continuous") and not assisting) or job.get("boardTask") or job.get("boardClosed")
+            or job.get("sharedChat") or job.get("reviewTeam")):
         return "Keep checklists, roadmap steps and shared conversations together. Use Assign project for a display link."
     if job.get("dependsOn") or any(job["id"] in j.get("dependsOn", []) or
                                     job["id"] in j.get("nextSettings", {}).get("dependsOn", []) for j in jobs):
@@ -255,7 +257,11 @@ def operate(ws, job, data):
     op = data["op"]
     if job["profile"] != ws.settings["profile"]:
         raise ValueError("Switch to the matching profile.")
-    if op == "task_limits":
+    if op == "confirm_task":
+        if tuple(data.get("expected", ())) != revision(job):
+            raise ValueError("The task changed. Review its latest result first.")
+        note = task_stats.confirm_turn(job, data.get("value"))
+    elif op == "task_limits":
         changes = task_limits.values(data)
         if job["state"] == "Done" or not changes or tuple(data.get("expected", ())) != revision(job):
             raise ValueError("The task changed. Open Task limits again to review its usage.")

@@ -20,11 +20,29 @@ DUTIES = (
 )
 
 
+def open_team(home, job):
+    """Use the same review from a queue row, a checked selection or a project block."""
+    if not job:
+        return False
+    item = job.get("reviewTeam") or job.get("boardTask")
+    if item:
+        from roadmap_ui import open_board
+        open_board(home, {"key": job["queueProject"]}, selected=item)
+        return False
+    created = []
+    if not home.dialog(SplitTask, job, created) or not created:
+        return False
+    home.go(1)
+    home.queue.table.set_selecting(False)
+    home.queue.select_job(created[0])
+    return True
+
+
 class SplitTask(Dialog):
-    def __init__(self, home, job):
+    def __init__(self, home, job, created=None):
         super().__init__(home, "Split into agents", 640, "Create team")
         self.home, self.job = home, job
-        self.ids = []
+        self.ids = [] if created is None else created
         self.expected = queue_policy.selection_token(job, home.state["settings"],
                                                      owner=job.get("queueProject") or "")
         self.projects = {
@@ -38,10 +56,21 @@ class SplitTask(Dialog):
         tabs.setAccessibleName("Review queue team")
         self.body.addWidget(tabs,1)
         setup = page(tabs, "Team and budget")
-        setup.addWidget(hint("A lead plans the work. Review the assignments before workers start. "
-                             "The lead combines their reports into one result. This replaces the single task."))
+        support = roadmap.assisting(job)
+        pending = roadmap.checklist_item(job) if job.get("continuous") else None
+        if support:
+            target = f"Checklist item {pending[0]} of {len(job['approved'])} only." if pending else "Remaining work only."
+            intro = (target + " The original stays on hold with its history intact. Review the lead’s plan before "
+                     "workers start. Accept the report or close the batch to release the original for manual start.")
+        else:
+            intro = ("A lead plans the work. Review the assignments before workers start. "
+                     "The lead combines their reports into one result. This replaces the single task.")
+        setup.addWidget(hint(intro))
         self.project = Combo("Team project", [(k,p["name"],job["folder"]) for k,p in self.projects.items()],
                              job.get("linkedProject") or job.get("queueProject"))
+        if support:
+            self.project.select(job.get("queueProject"))
+            self.project.setEnabled(False)
         setup.addLayout(row(label("Project","subhead"), (self.project,1)))
         self.number = spin("Number of workers",2,roadmap.MAX_TEAM,2)
         limit = home.state["settings"]["maxRunning"]
@@ -54,8 +83,8 @@ class SplitTask(Dialog):
         setup.addLayout(row(label("Combined Codex tokens","subhead"),1,self.tokens))
         self.summary = hint("")
         setup.addWidget(self.summary)
-        setup.addWidget(label("Original request","subhead"))
-        brief = text_area("Original queue request",read=True)
+        setup.addWidget(label("Team scope" if support else "Original request","subhead"))
+        brief = self.brief = text_area("Original queue request",read=True)
         brief.setPlainText(roadmap.team_request(job))
         brief.setMinimumHeight(90)
         setup.addWidget(brief,1)
@@ -84,6 +113,8 @@ class SplitTask(Dialog):
         roles.addStretch(1)
         self.auto = tick("Start the lead now and continue automatically after my review")
         self.auto.setEnabled(home.state["settings"]["enabled"])
+        if not self.auto.isEnabled():
+            self.auto.setText("Queue paused · create the team now and start the lead later")
         self.body.addWidget(self.auto)
         self.hint("Included Codex usage only. Individual approvals stay on. No paid fallback or desktop access.")
         self.number.valueChanged.connect(self.update_review)
@@ -114,18 +145,26 @@ class SplitTask(Dialog):
             + (f"{edit} workers can edit files." if edit else
                "All workers are read-only. Choose Allow edits on Assignments for development."))
         why = roadmap.split_hold(self.home.ws,self.job)
-        if not why and not self.project.currentData():
+        if not why and (not self.project.currentData() or
+                        roadmap.assisting(self.job) and self.project.currentData() != self.job.get("queueProject")):
             why = "Choose Assign project… first and add the working folder to a project in this profile."
+        if not why and not per:
+            why = "Set a combined token limit in Team and budget. It is shared across the lead, workers and report."
+        if not why and not all(n.text().strip() and w.text().strip() for _,n,w,_,_ in self.workers[:count]):
+            why = "Give every worker a name and a duty in Assignments."
+        if not why and any(len({fields[i].text().strip().casefold() for fields in self.workers[:count]}) < count
+                           for i in (1,2)):
+            why = "Use a different name and assignment for each worker."
         self.error.setText(why)
         self.error.setVisible(bool(why))
-        self.save_btn.setEnabled(not why and per>0 and all(n.text().strip() and w.text().strip()
-                                 for _,n,w,_,_ in self.workers[:count]))
+        self.save_btn.setEnabled(not why)
         self.save_btn.setText("Create team and start lead" if self.auto.isChecked() else "Create team · Manual")
 
     def apply(self):
         roles = [dict(role=name.text(),work=task.text(),folder=folder.currentData(),readOnly=not edit.isChecked(),
                       model=self.job.get("selectedModel",""))
                  for _,name,task,folder,edit in self.workers[:self.number.value()]]
-        self.ids = roadmap.split_task(self.home.ws,self.project.currentData(),self.job["id"],self.expected,
-                                     roles,self.parallel.value(),self.tokens.value(),self.auto.isChecked())
-        self.home.note("Team created. Review the lead’s plan in Projects → Roadmap and goals.")
+        self.ids.extend(roadmap.split_task(self.home.ws,self.project.currentData(),self.job["id"],self.expected,
+                                          roles,self.parallel.value(),self.tokens.value(),self.auto.isChecked()))
+        self.home.note("Team created. " + ("" if self.auto.isChecked() else "Select Run once on the lead. ") +
+                       "Choose Review team to approve its plan.")

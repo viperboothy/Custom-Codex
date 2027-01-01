@@ -110,7 +110,9 @@ class StartReview(Dialog):
         self.body.addWidget(self.items, 3)
         self.share = QCheckBox("Use one shared chat")
         self.share_hint = label("", "muted", wrap=True)
-        self.body.addLayout(row(self.share, (self.share_hint, 1), gap=12))
+        self.split_btn = button("Split into agents…", self.split_one, "compact",
+                                "Tick one task to review agent assignments and the combined token limit")
+        self.body.addLayout(row(self.share, (self.share_hint, 1), self.split_btn, gap=12))
         self.share.toggled.connect(self.review)
         self.reviewed_rows = ()
         self.warning = label("", "warning", wrap=True)
@@ -150,6 +152,9 @@ class StartReview(Dialog):
         self.share.setToolTip(hint)
         self.share_hint.setText(hint)
         count = len(rows)
+        self.split_btn.setEnabled(count == 1)
+        if not count:
+            self.share_hint.setText("Tick one task to split it into agents. Tick several to start or queue them together.")
         skipped = sum(bool(why) for why in self.reasons)
         self.count.setText(f"{count} selected" + (f"  ·  {skipped} skipped" if skipped else ""))
         self.select_all.setEnabled(count + skipped < len(self.jobs))
@@ -180,6 +185,14 @@ class StartReview(Dialog):
             lines.append("Skipped\n" + "\n".join(self.jobs[i]["title"] + "  ·  " + why
                          for i, why in enumerate(self.reasons) if why))
         update_output(self.details, "\n\n".join(lines) or "Tick the tasks you want to work on.")
+
+    def split_one(self):
+        rows = self.items.checked_rows()
+        if len(rows) != 1:
+            return
+        from queue_agents import open_team
+        if open_team(self.home, self.jobs[rows[0]]):
+            self.accept()
 
     def open_task(self):
         row = self.items.currentRow()

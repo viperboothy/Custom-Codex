@@ -4,7 +4,7 @@ Custom Codex is an independent desktop client for local Codex projects. Send dir
 
 **[4.0.0 is a prerelease for testing](https://github.com/viperboothy/Custom-Codex/releases/tag/v4.0.0-preview.1).** Read the [4.0.0 guide and release notes](RELEASE_NOTES_4.0.0.md) for the new Chat controls, task selection, Settings, project goals, coordinated work, research and previews. Test a fresh extraction in a disposable OS account. A separate extraction under the same OS user can see the existing queue, local history, preferences and credentials.
 
-**Split one task into agents.** Select a fresh project task in **Queue → More → Split into agents…**. Choose 2–8 workers, set a shared token limit and review **Assignments**. Workers start read-only. The lead proposes the plan for your approval and combines the results. See [worker access and concurrency](RELEASE_NOTES_4.0.0.md#split-a-task-into-agents).
+**Split one task into agents.** In **Queue**, select one unfinished project task and choose **Split into agents…**. Or tick one task in the project picker. For a paused or staged checklist the team works on the next unfinished item and keeps your original task on hold. Choose 2–8 workers, set a shared token limit and review **Assignments**. Workers start read-only. The lead proposes the plan for your approval and combines the results. See [worker access and concurrency](RELEASE_NOTES_4.0.0.md#split-a-task-into-agents).
 
 **Move a task between ChatGPT and Codex.** Select an independent task and choose **More → Move task to…**. The next turn opens a fresh chat in the destination. See [moving work and finding previous chats](RELEASE_NOTES_4.0.0.md#move-a-task-between-profiles).
 
@@ -108,7 +108,9 @@ Use **Settings** for appearance, notifications, archived chats, login launch and
 
 ### Check a project before continuing
 
-**Turn finished** means the reply ended without a plan, checklist or required check to verify completion. **Completed** means the task’s own tracked steps or checks passed. A missing check can show **Awaiting testing**. Select a **Blocked** row to see the reason. Projects shows the overall checklist and any release hold, including the source file and available explanation. Hardware acceptance, delivery and release approval still need their own evidence. A project file cannot replay a request or change task dependencies.
+**Turn finished** means the reply ended without a plan, checklist or required check to verify completion. After reviewing the reply, choose **More → Mark task complete…**. The row shows **Completed · Marked complete by you**. Use **More → Undo task completion…** to remove your mark. Both actions leave the work, chats and queue scheduling unchanged.
+
+Tasks with tracked steps or checks show their own results. A missing check can show **Awaiting testing**. Select a **Blocked** row to see the reason. **Projects** shows when all queue tasks are complete alongside the separate project checklist and any release hold. Hardware acceptance, delivery and release approval still need their own evidence. A project file cannot replay a request or change task dependencies.
 
 1. Select a project or add its folder. The dashboard checks visible tracked project folders for local Markdown or text checklists. It refreshes about every 22 seconds. Use **Refresh** or **Verify completion** after editing a file.
 2. Put one checkbox per line in a file such as `PROGRESS.md`, `ROADMAP_2_PROGRESS.md`, `CHECKLIST.md`, `TODO.md` or `TASKS.txt` in the folder root. Progress records take precedence, followed by checklists and task lists. The reader uses the first matching checklist per folder. Fenced examples, links, common private files and unsupported inputs are excluded. The limit is 500 items and 512 KiB per file. **My checklist** stays separate. Open manual items keep their place in the progress display.
