@@ -247,7 +247,8 @@ class Checkpoint(Dialog):
             proposals = re.split(r"(?m)^\s*\d+[.)]\s+", job["boardReply"])[1:]
             for i, worker in enumerate(workers):
                 role = worker["boardRole"]
-                stream.addWidget(label(role + " · " + worker["folder"], "subhead", wrap=True))
+                access = "Read only" if worker.get("chatMode") == "inspect" else "Can edit"
+                stream.addWidget(label(role + " · " + access + " · " + worker["folder"], "subhead", wrap=True))
                 stream.addWidget(hint(parent.item["steps"][i]["text"]))
                 assignment = text_area("Reviewed assignment for " + role)
                 if len(proposals) == len(workers):

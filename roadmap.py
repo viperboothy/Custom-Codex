@@ -13,7 +13,7 @@ from uuid import uuid4
 import inventory
 import task_control
 import task_limits
-from routing import PRIORITIES, project_rule
+from routing import PRIORITIES, project_rule, priority_of, task_payment
 
 
 KINDS = ("Feature", "Bug", "Idea", "Goal")
@@ -65,6 +65,10 @@ def validate(settings, jobs):
                 continue
             work = item["work"]
             steps = steps_for(item)
+            if item.get("split"):
+                if (not item["team"] or not isinstance(item.get("readers"), list)
+                        or any(type(i) is not int or i < 0 or i >= len(steps) for i in item["readers"])):
+                    raise ValueError
             if (type(item["parallel"]) is not int or not 1 <= item["parallel"] <= MAX_TEAM
                     or type(item["team"]) is not bool or type(item["budget"]) is not int
                     or not 0 <= item["budget"] <= task_limits.TOKEN_MAX or not isinstance(work, list)
@@ -84,7 +88,8 @@ def validate(settings, jobs):
                 if (job["boardTask"] != ident or job["queueProject"] != key
                         or not key.startswith(job["profile"] + "/") or job["boardStage"] != stage
                         or job.get("dependsOn", []) != dependencies
-                        or job.get("chatMode") != ("development" if stage == "step" else "assistant")
+                        or job.get("chatMode") != _mode(item, stage, i)
+                        or item.get("split") and (job.get("payment") != "legacy" or job.get("testCommand"))
                         or not isinstance(job.get("boardRole"), str) or job["boardGate"] != gate
                         or job.get("boardPending", gate) != gate
                         or any(not isinstance(job.get(k, ""), str) for k in
@@ -210,7 +215,7 @@ def save_item(ws, key, data, expected=None):
             _require(item["status"] in ("Proposed", "Approved", "Implemented"),
                      "Close the current batch first. Verified work stays in history.")
             # A revised proposal has no results yet. Retain the old reports in Queue.
-            item = {k: v for k, v in item.items() if k not in ("work", "team", "parallel", "budget")}
+            item = {k: v for k, v in item.items() if k not in ("work", "team", "parallel", "budget", "split", "readers")}
         else:
             item = dict(id=uuid4().hex, revision=0)
         thread = data.get("thread", "")
@@ -351,11 +356,87 @@ def queue_items(ws, key, selected, *, folder, model="", budget=0, test="", start
         return [j["id"] for j in pending]
 
 
+def _mode(item, stage, index):
+    if stage != "step":
+        return "assistant"
+    if item.get("split") and index - 1 in item["readers"]:
+        return "inspect"
+    return "development"
+
+
+def team_request(job):
+    extra = job.get("instructions")
+    return job["prompt"] + ("\n\nAdditional instructions\n" + extra if extra else "")
+
+
+def split_hold(ws, job):
+    import queue_policy
+    if reason := queue_policy.selection_hold(job, ws.settings["profile"]):
+        return reason
+    if reason := task_control.transfer_hold(ws.jobs, job):
+        return reason
+    if job.get("runs") or job.get("sent") or job.get("thread") or job.get("movedWork"):
+        return "Use a new independent request. Duplicate the task first to keep previous work separate."
+    if job.get("pc") or job.get("limitPercent") or job.get("testCommand") or task_payment(job) == "api_only":
+        return "Review task settings. Teams use a combined token cap without desktop access, paid usage or automatic tests."
+    if len(team_request(job)) > TEXT_FIELDS["details"]:
+        return "Keep the team request within 8,000 characters. The original task has been left intact."
+    return ""
+
+
+def split_task(ws, key, ident, expected, roles, parallel, budget, automatic=False):
+    """Replace one unsent job with a reviewed team. Keep its ID for the final handover."""
+    import queue_policy
+    with ws.lock:
+        source = next((j for j in ws.jobs if j["id"] == ident), None)
+        _require(source and queue_policy.selection_token(source, ws.settings) == expected,
+                 "The task or its permissions changed. Review the split again.")
+        why = split_hold(ws, source)
+        _require(not why, why)
+        _require(type(roles) is list and 2 <= len(roles) <= MAX_TEAM and
+                 all(isinstance(r, dict) and type(r.get("readOnly")) is bool for r in roles),
+                 "Review access for each of 2–8 workers.")
+        _require(type(budget) is int and (not source.get("limitTokens") or budget <= source["limitTokens"]),
+                 "Keep the combined budget within the original task limit.")
+        _require(not automatic or ws.settings["enabled"], "Enable the queue first or choose manual starts.")
+        project = _target(ws, key)
+        folders = inventory.project_folders(ws, key)
+        _require(source["folder"] in folders and (not source.get("projectId") or
+                 project.get("projectId") == source["projectId"]), "Choose the project containing the working folder.")
+        steps = [_text(r.get("work", ""), 600, "an assignment", one_line=True, required=True) for r in roles]
+        _require(len({s.casefold() for s in steps}) == len(roles), "Give each worker a different assignment.")
+        fields_in = fields(dict(title=source["title"], kind="Goal", priority=priority_of(source, ws.settings),
+                                details=team_request(source), milestone=source.get("milestone",""),
+                                criteria="Reconcile each assignment with the request and report evidence, conflicts and open work.",
+                                restrictions="Local work only. Respect the reviewed assignment and its folder access.",
+                                steps="\n".join(steps)))
+        _require(len(fields_in["steps"]) == len(roles), "Enter one non-empty assignment per worker.")
+        item = dict(fields_in, id=uuid4().hex, revision=0, status="Approved", dependencies=[], thread="",
+                    implementation="", verification="", split=True,
+                    readers=[n for n,r in enumerate(roles) if r["readOnly"]])
+        records = board(ws.settings, key).copy()
+        # Pass the unsaved goal explicitly. Nothing is visible until _commit succeeds.
+        item, batch = _prepare_batch(ws, project, item, folders, folder=source["folder"], team=True,
+                                     roles=roles, parallel=parallel, budget=budget, automatic=automatic,
+                                     model=source.get("selectedModel",""), source=source)
+        batch[-1]["id"] = item["work"][-1] = ident
+        batch[-1]["title"] = source["title"] + " · Combined report"
+        if source.get("pastChats"):
+            batch[-1]["pastChats"] = source["pastChats"]
+        records[item["id"]] = item
+        pos = ws.jobs.index(source)
+        jobs = ws.jobs[:pos] + batch + ws.jobs[pos+1:]
+        validate(dict(ws.settings, roadmaps={key: records}), jobs)
+        _commit(ws, key, records, jobs)
+        return item["work"]
+
+
 def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=(), parallel=1,
-                   budget=0, automatic=False, test="", model=""):
+                   budget=0, automatic=False, test="", model="", source=None):
     """Validate a roadmap item and prepare ordinary jobs without publishing any of them."""
     key = project["key"]
-    item = _current(ws, key, expected)
+    item = expected if source is not None else _current(ws, key, expected)
+    _require(not item.get("split") or source is not None, "Split a fresh task to create another team.")
     reason = waiting(board(ws.settings, key), item)
     _require(not reason, reason)
     _require(item["status"] == "Approved", "Approve the item before queueing work.")
@@ -379,17 +460,25 @@ def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=
     batch, base = [], scope(item)
 
     def add(stage, role, work, directory, chosen, parents=(), gate="Automatic"):
-        _require(directory in folders and project_rule(ws.settings, profile, directory)["fallback"] == "never",
+        fallback = project_rule(ws.settings, profile, directory)["fallback"]
+        _require(directory in folders and (fallback == "never" or
+                 source is not None and fallback in ("reserve","empty")),
                  "Use a current project folder with the Codex-only folder rule for every role.")
         values = dict(folder=directory, profile=profile, projectKey=key, queueProject=key, payment="project",
-                      expectedRule="never", model=chosen, title=role + " · " + item["title"],
+                      expectedRule=fallback, model=chosen, title=role + " · " + item["title"],
                       prompt=base + "\n\n" + work, pc=False, auto=automatic, limitTokens=budget // count)
         job = ws.prepare_job(values, validated_project=project)
         _require(job["folder"] == directory, "The working folder changed. Refresh projects and try again.")
         job.update(boardTask=item["id"], boardStage=stage, boardRole=role, boardGate=gate,
                    dependsOn=[prior["id"] for prior in parents], taskPriority=item["priority"],
                    approvalPolicy=dict(mode="ask"), reportEnabled=True,
-                   chatMode="development" if stage == "step" else "assistant")
+                   chatMode=_mode(item,stage,len(batch)))
+        if source is not None:
+            job["payment"] = "legacy"
+            if job["chatMode"] == "development":
+                job["checkpoint"] = bool(source.get("checkpoint"))
+            if chosen == source.get("selectedModel") and chosen:
+                job.update(effort=source.get("effort", ""), speed=source.get("speed", ""))
         if item["milestone"]:
             job["milestone"] = item["milestone"]
         if stage == "step" and test:
@@ -400,7 +489,9 @@ def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=
     if team:
         names = [_text(r["role"], 48, "a role", one_line=True, required=True) for r in roles]
         _require(len({n.casefold() for n in names}) == len(names), "Give each agent a distinct role.")
-        tasks = "\n".join(f"{i}. {name} — {step['text']}" for i, (name, step) in enumerate(zip(names, steps), 1))
+        duties = [f"{name} ({'read only' if role['readOnly'] else 'can edit'})"
+                  for name, role in zip(names, roles)] if source is not None else names
+        tasks = "\n".join(f"{i}. {name} — {step['text']}" for i, (name, step) in enumerate(zip(duties, steps), 1))
         lead = add("lead", "Lead · delegate",
                    "Plan only. Divide these duties into precise, independent assignments, in order. "
                    "Keep each within its stated scope. Do not execute them or request additional agents. "
@@ -458,10 +549,15 @@ def hold(ws, job):
         return "Review this task in Projects → Roadmap"
     if job["folder"] not in inventory.project_folders(ws, key):
         return "Roadmap project or folder unavailable · refresh or restore it in Projects"
-    if (job.get("payment") != "project" or job.get("pc") or job.get("webCheck") or job.get("continuous")
+    fallback = project_rule(ws.settings, job["profile"], job["folder"])["fallback"]
+    if (job.get("payment") != ("legacy" if item.get("split") else "project")
+            or job.get("pc") or job.get("webCheck") or job.get("continuous")
             or job.get("approvalPolicy", {}).get("mode") != "ask"
-            or project_rule(ws.settings, job["profile"], job["folder"])["fallback"] != "never"):
+            or (fallback != "never" and not (item.get("split") and fallback in ("reserve","empty")))):
         return "Roadmap tasks require Codex only, individual approvals and no desktop or browser access"
+    if item.get("split") and (job.get("testCommand") or
+            job.get("chatMode") != _mode(item, job["boardStage"], item["work"].index(job["id"]))):
+        return "Agent access changed. Review the assignment in Projects → Roadmap."
     if job.get("boardPending"):
         return "Review " + job["boardPending"].lower() + " in Projects → Roadmap"
     if reason := waiting(board(ws.settings, key), item):
@@ -646,4 +742,5 @@ def close_batch(ws, key, expected):
             if job["id"] in item["work"] and job["state"] != "Done":
                 job = dict(job, state="Paused", auto=False, once=False, boardClosed=True)
             jobs.append(job)
-        _replace(ws, key, item, jobs, work=[], status="Proposed", budget=0, team=False)
+        proposal = {k: v for k, v in item.items() if k not in ("split", "readers")}
+        _replace(ws, key, proposal, jobs, work=[], status="Proposed", budget=0, team=False)

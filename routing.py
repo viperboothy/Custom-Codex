@@ -58,6 +58,8 @@ def api_only(job, settings):
             return True
         if job.get('payment') != 'auto':
             return False
+    elif task_payment(job) == 'legacy':
+        return False
     elif task_payment(job) == 'api_only':
         return True
     return project_rule(settings, job['profile'], job['folder'])['fallback'] == 'api_only'
@@ -142,7 +144,7 @@ def choose(job, settings, limits, key_ready, report, desktop_access, now=None, *
         if mode not in ('project', 'legacy', 'api_only'):
             return Route('', 'Review the task allowance')
         if mode == 'legacy' and fallback == 'api_only':
-            return Route('', 'Review payment for this older Codex-only checklist in Task settings')
+            return Route('', 'Review payment for this Codex-only task in Task settings')
     if api_only(job, settings):
         # DirectRun still needs one-turn approval. A pinned task must have
         # permission for this exact folder at dispatch and again before sending.

@@ -1365,6 +1365,8 @@ class Workspace:
                 if op == "queue_project":
                     self.assign_queue_project(job, data)
                     return
+                if op == "move_profile":
+                    return task_control.move_profile(self, job, data)
                 if op == "leave_shared":
                     return shared_chat.leave(self, job, data.get("expected"))
                 if op == "owner_hold":
@@ -2333,6 +2335,10 @@ class Run:
                         prompt = run_checks.repair(job) + '\n\n' + prompt
                     if job['sent']:
                         prompt = RETRY + prompt
+                    elif job.get("movedWork"):
+                        prompt = ("This task moved between local profiles. Its earlier conversation is separate. "
+                                  "Check existing work first, preserve completed steps and ask if context is missing. "
+                                  "Do not repeat a previous external action.\n\n" + prompt)
                     job['sent'] = True
                     ws.record(job, 'Session', thread)
                     # Compute queue context at dispatch. Never put notes in the durable job or event log.

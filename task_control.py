@@ -76,6 +76,79 @@ def revision(job):
     return job["runs"], job.get("editVersion", 0), job["state"]
 
 
+def transfer_hold(jobs, job):
+    """An assignment can cross profiles. Execution can move only as an independent unit."""
+    if job["state"] == "Running":
+        return "Wait for the running turn to finish or pause the task first."
+    if job.get("ownerHold") or job.get("limitComplete") or job.get("nextSettings"):
+        return "Review the manual hold, completed result or pending settings before moving."
+    if job.get("continuous") or job.get("boardTask") or job.get("boardClosed") or job.get("sharedChat"):
+        return "Keep checklists, roadmap steps and shared conversations together. Use Assign project for a display link."
+    if job.get("dependsOn") or any(job["id"] in j.get("dependsOn", []) or
+                                    job["id"] in j.get("nextSettings", {}).get("dependsOn", []) for j in jobs):
+        return "This task has a prerequisite link. Review task dependencies before moving."
+    if job.get("fixPending") or job.get("testRepairPending") or job.get("followUpOnly"):
+        return "Finish the pending repair or chat follow-up before moving."
+    if job["state"] != "Done" and (job.get("testCommand") or job.get("webCheck")):
+        return "Review and remove automatic checks in Task settings before moving. Set them up in the destination."
+    return ""
+
+
+def move_profile(ws, job, data):
+    """Same-account local handover under ws.lock. A previous thread is a bookmark, never a resume ID."""
+    source, target = job["profile"], data.get("target")
+    if (not ws.owner or not isinstance(target, str) or source == target or
+            any(p not in ws.catalog or p in ws.catalog_errors for p in (source, target))):
+        raise ValueError("Refresh both profiles in the same account and choose a different destination.")
+    if (data.get("profile") != source or data.get("folder") != job["folder"] or
+            data.get("thread") != job["thread"] or data.get("previous") != job.get("queueProject") or
+            tuple(data.get("expected", ())) != revision(job)):
+        raise ValueError("The task changed. Review the move again.")
+    if why := transfer_hold(ws.jobs, job):
+        raise ValueError(why)
+    thread = job["thread"]
+    if ws.run_for(job) or (thread and (
+            (ws.chat.busy and ws.chat.profile == source and ws.chat.thread == thread)
+            or any(t["id"] == thread and t.get("active") for t in ws.catalog[source].get("threads", ()))
+            or any(r.job["profile"] == source and r.job.get("thread") == thread for r in ws.runs))):
+        raise ValueError("Wait for the conversation to finish before moving this task.")
+    key = data.get("queueProject")
+    if key != "" and ws.queue_target(target, key)["profile"] != target:
+        raise ValueError("Choose a project in the destination profile.")
+    if not Path(job["folder"]).is_dir() or str(Path(job["folder"]).resolve()) != job["folder"]:
+        raise ValueError("The task's working folder has moved. Restore it before transferring.")
+    updated = job.copy()
+    if thread:
+        bookmark = dict(profile=source, thread=thread)
+        history = [row for row in job.get("pastChats", ()) if row != bookmark]
+        updated["pastChats"] = [*history, bookmark]
+    for field in ("lastTurn", "manualTurn", "lastSource", "readySource", "waitForRelease", "codexModel",
+                  "selectedModel", "effort", "speed", "projectId", "waitingSince", "pauseAfter", "pendingRule",
+                  "milestone", "recovered", "approved", "includedRepair"):
+        updated.pop(field, None)
+    # The included-only mode is also used for older checklists. A folder rule alone
+    # must not switch a transferred task to a paid API, even on a later run.
+    updated.update(profile=target, queueProject=key, thread="", updated=None, sent=False, payment="legacy",
+                   pc=False, auto=False, once=False, after=0, stalls=0, unattended=False, retryTests=False,
+                   approvalPolicy=dict(mode="ask", timeout=110), editVersion=job.get("editVersion", 0)+1)
+    if job["state"] != "Done":
+        updated.update(state="Paused", movedWork=bool(job.get("movedWork") or job["sent"] or thread))
+    original, events = job.copy(), ws.events.copy()
+    try:
+        job.clear()
+        job.update(updated)
+        ws._add_event(job, "Task moved", f"{source} → {target} · {job['state']}. Original chats remain in their profiles.")
+        ws.save()
+    except Exception:
+        job.clear()
+        job.update(original)
+        ws.events = events
+        raise
+    ws.catalog_revision += 1
+    ws.refresh = True
+    ws.wake.set()
+
+
 def check(ws, job, data):
     """Return validated, serializable changes. Never mutate a running job here."""
     if ws.settings["profile"] != job["profile"] or job["state"] == "Done":

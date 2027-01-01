@@ -139,7 +139,7 @@ class TaskModel(Dialog):
         only = "api_only" in (mode, self.fallback)
         self.picker.setEnabled(not only)
         if mode == "legacy":
-            text = "This older checklist has no paid approval. Choose Follow folder rule to update it."
+            text = "This task has no paid approval. Choose Follow folder rule to update it."
         elif mode == "api_only" and self.fallback not in PAID_RULES:
             text = "Allow paid use for this folder under Rules before choosing Paid API only."
         elif only:

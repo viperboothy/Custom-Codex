@@ -17,7 +17,7 @@ import queue_policy
 from queue_settings import Schedule
 from routing import FOLDER_OPTIONS, PAID_RULES, PRIORITIES, checklist_billing, project_rule, sort_group
 from settings_ui import Rules, confirm_api, confirm_task_api
-from ui_parts import (Dialog, Combo, button, clipped, col, label, layout, line,
+from ui_parts import (Dialog, Combo, button, clipped, col, label, layout, line, view_label,
                       message, now_text, row, scroller, separator, text_area, update_output)
 from workspace import project_folder
 
@@ -52,6 +52,53 @@ def project_choices(projects, profile, owner, current=FOLLOW, inferred=None):
     if current != TRACK and not any(x[0] == current for x in choices):
         choices.append((current, "Project unavailable", "Refresh or choose a different project"))
     return choices
+
+
+class MoveTask(Dialog):
+    def __init__(self, home, job):
+        import task_control
+        super().__init__(home, "Move task to another profile", 556, "Move task")
+        self.home, self.job = home, job
+        self.expected = task_control.revision(job)
+        self.body.addWidget(label(job["title"], "subhead", wrap=True))
+        self.hint("From " + view_label(job["profile"]) + "   ·   Keep the working folder\n" + job["folder"])
+        choices = [(p, view_label(p), p) for p in home.ws.catalog
+                   if p != job["profile"] and p not in home.ws.catalog_errors and home.ws.owner]
+        self.profile = self.field("Move to", Combo("Destination profile", choices))
+        self.project = self.field("Project", Combo("Destination project"))
+        self.profile.currentIndexChanged.connect(self.populate)
+        self.populate()
+        self.hint("The original conversation stays in its profile. Find it under More → Previous chats. "
+                  "Files and task history stay in place.")
+        self.hint("Completed work stays finished." if job["state"] == "Done" else
+                  "The task arrives paused. Review the request before starting a new chat there. "
+                  "Included usage only, default model, desktop access off and fresh command approvals.")
+        why = task_control.transfer_hold(home.ws.jobs, job)
+        if not choices or not why and job["profile"] not in home.ws.catalog:
+            why = "Connect both local profiles to the same account, then refresh."
+        if why:
+            self.error.setText(why)
+            self.error.show()
+            self.save_btn.setEnabled(False)
+        self.cancel_btn.setDefault(True)
+        self.cancel_btn.setFocus()
+
+    def populate(self, *_):
+        projects = [r for r in self.home.dashboard.projects if r["profile"] == self.profile.currentData()]
+        candidates = project_roots(projects)
+        match = folder_project(self.job["folder"], candidates)
+        current = next((r for r in projects if r["key"] == self.job.get("queueProject")), match)
+        values = [("", "No project · Queue only")]
+        values.extend((p["key"], p["name"], next(iter(p["roots"]), "No folder")) for p in projects)
+        self.project.fill(values, current["key"] if current else "")
+
+    def apply(self):
+        j = self.job
+        self.home.ws.change(dict(op="move_profile", id=j["id"], profile=j["profile"], folder=j["folder"],
+                                 expected=self.expected, thread=j["thread"], previous=j.get("queueProject"),
+                                 target=self.profile.currentData(), queueProject=self.project.currentData()))
+        self.home.note("Moved to " + view_label(self.profile.currentData()) +
+                       (" · Completed" if j["state"] == "Done" else " · Paused"))
 
 
 class AssignProject(Dialog):
@@ -998,6 +1045,15 @@ class QueuePage(QWidget):
             return
         menu = QMenu(self)
         current = job["profile"] == self.home.state["settings"]["profile"]
+        menu.addAction("Move task to…", lambda: self.home.dialog(MoveTask, job))
+        from queue_agents import SplitTask
+        menu.addAction("Split into agents…", lambda: self.home.dialog(SplitTask, job))
+        if job.get("pastChats"):
+            history = menu.addMenu("Previous chats")
+            for i, prior in enumerate(reversed(job["pastChats"]), 1):
+                history.addAction(f'{i} · ' + view_label(prior["profile"]),
+                                  lambda checked=False, link=prior: self.previous_chat(link))
+        menu.addSeparator()
         from roadmap import in_batch
         managed = in_batch(self.home.state["settings"], job)
         closed = job.get("boardClosed", False)
@@ -1026,6 +1082,10 @@ class QueuePage(QWidget):
             menu.addAction("Discard pending changes", lambda: self.home.change("clear_changes", id=job["id"]))
         menu.popup(self.more_actions.mapToGlobal(self.more_actions.rect().bottomLeft()))
         menu.aboutToHide.connect(menu.deleteLater)
+
+    def previous_chat(self, link):
+        if self.home.use_profile(link["profile"], "Open the previous conversation"):
+            self.home.open_chat(thread=link["thread"])
 
     def leave_shared(self, job):
         if message(self, "Leave shared chat?",

@@ -24,7 +24,7 @@ TESTS = ["test_speed.py", "test_speed_ui.py", "test_queue_blocks.py","test_queue
          "test_allowance.py", "test_credit_link.py", "test_credit_reader.cjs", "test_deletion.py", "test_models.py",
          "test_context4.py", "test_conversation4.py", "test_local_centre.py", "test_outputs.py",
          "test_research_ui.py", "test_roadmap.py", "test_roadmap_transport.py", "test_roadmap_ui.py",
-         "test_side_chat.py", "test_turn_control.py"]
+         "test_side_chat.py", "test_turn_control.py", "test_task_move.py", "test_queue_agents.py"]
 BUILD = """app.manifest compile.py CustomCodex.icns CustomCodex.ico dependencies.py icons.py launcher.c flite.lock.json sign_update.py
 notices.lock.json notices.py release.py runtime.lock.json smoke.py stage.py windows.rc xcb.lock.json libsecret.lock.json
 verify.py download_page.py previews.py local_preview.py""".split() + ["Read me.txt", "Third party.txt"]

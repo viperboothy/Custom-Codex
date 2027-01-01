@@ -11,8 +11,11 @@ MODES = [
     ("research", "Research", "Live web search with linked sources · read-only"),
     ("desktop", "Desktop", "One turn with your approved desktop tools"),
 ]
-READ_ONLY = ("assistant", "research", "plan")
+READ_ONLY = ("assistant", "research", "plan", "inspect")
 GUIDANCE = {
+    "inspect": "Read-only local review. Inspect the assigned project files. Do not edit files, run builds, "
+               "start services, use devices, access private user data or contact remote services. Report findings "
+               "and precise evidence for the lead, and clearly flag anything that could not be checked.",
     "plan": "Planning only. Read relevant project files without changing anything. Do not run builds or "
             "tests, access remote services or use desktop tools. Use request_user_input for necessary "
             "decisions if available, otherwise ask in your reply. Provide an editable Markdown plan "

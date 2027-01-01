@@ -181,7 +181,13 @@ def conflict(ws, job, source, report):
             return "Chat in use by " + other["title"]
         if job.get("continuous") and job["continuous"] == other.get("continuous"):
             return "Checklist in use by " + other["title"]
-        if overlaps(job["folder"], other["folder"]):
+        # Only two read-only workers of the very same reviewed team can share a
+        # directory. Editors, unrelated teams and ordinary tasks keep the lock.
+        readers = (job.get("boardTask") and job["boardTask"] == other.get("boardTask")
+                   and job.get("boardStage") == other.get("boardStage") == "step"
+                   and job.get("chatMode") == other.get("chatMode") == "inspect"
+                   and job.get("queueProject") == other.get("queueProject"))
+        if not readers and overlaps(job["folder"], other["folder"]):
             return "Folder in use by " + other["title"]
         if job.get("pc") and other.get("pc"):
             return "Desktop tools in use by " + other["title"]
@@ -208,6 +214,7 @@ def selection_token(job, settings, *, owner=None):
             job.get("unattended"), dict(policy), dict(job.get("approvalPolicy", {})),
             list(job.get("dependsOn", ())), job.get("projectId"), job.get("webCheck"), job.get("sent"),
             job.get("continuous"), job.get("boardTask"), job.get("sharedChat"),
+            job.get("instructions"), job.get("testCommand"), job.get("checkpoint"), job.get("milestone"),
             *(job.get(k) for k in task_limits.FIELDS))
 
 
