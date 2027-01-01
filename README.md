@@ -1,27 +1,37 @@
-# Custom Codex desktop 3.0.4
+# Custom Codex desktop 3.0.5
 
 Custom Codex is an independent desktop client for local Codex projects. Send direct messages, track your allowance and continue queued work when usage returns. The Windows, macOS and Linux downloads include a native launcher, CPython, Qt and the Codex CLI.
 
-## [Download Custom Codex 3.0.4](https://github.com/viperboothy/Custom-Codex/releases/latest)
+## [Download Custom Codex 3.0.5](https://github.com/viperboothy/Custom-Codex/releases/latest)
 
-**[Windows x64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Windows-x64.zip)** is the usual choice for Intel and AMD PCs. If your PC has a Snapdragon or another ARM processor, choose **[Windows ARM64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Windows-arm64.zip)**.
+**[Windows x64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Windows-x64.zip)** is the usual choice for Intel and AMD PCs. If your PC has a Snapdragon or another ARM processor, choose **[Windows ARM64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Windows-arm64.zip)**.
 
 | Operating system | Intel or AMD (x64) | ARM64 |
 | --- | --- | --- |
-| Windows | [Windows x64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Windows-x64.zip) | [Windows ARM64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Windows-arm64.zip) |
-| macOS | [Intel Mac ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-macOS-x64.zip) | [Apple silicon ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-macOS-arm64.zip) |
-| Linux | [Linux x64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Linux-x64.tar.gz) | [Linux ARM64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Linux-arm64.tar.gz) |
+| Windows | [Windows x64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Windows-x64.zip) | [Windows ARM64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Windows-arm64.zip) |
+| macOS | [Intel Mac ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-macOS-x64.zip) | [Apple silicon ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-macOS-arm64.zip) |
+| Linux | [Linux x64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Linux-x64.tar.gz) | [Linux ARM64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Linux-arm64.tar.gz) |
 
 Extract the entire archive. On Windows, open **Custom Codex.exe**. On macOS, move **Custom Codex.app** to Applications. On Linux, open the **Custom Codex** executable. These preview builds lack operating system code signing. Your computer may warn or restrict opening them.
 
-On 3.0.3, choose **Updates → Check now**. Already on 3.0.1? [Download the signed update ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Update.zip) and follow the [update instructions](#application-updates). On 3.0.2, choose **GitHub Releases** and save `viperboothy/Custom-Codex` as the repository.
+On 3.0.3 or 3.0.4, choose **Updates → Check now**. Already on 3.0.1? [Download the signed update ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Update.zip) and follow the [update instructions](#application-updates). On 3.0.2, choose **GitHub Releases** and save `viperboothy/Custom-Codex` as the repository.
 
-[Release notes](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.4) · [Checksums](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/SHA256SUMS.txt) · [Third-party source archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Qt-sources.zip)
+[Release notes](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.5) · [Checksums](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/SHA256SUMS.txt) · [Third-party source archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Qt-sources.zip)
 
 ![Example project dashboard with synthetic data](packaging/dashboard.png)
 
 
-## What changed in 3.0.4
+## What changed in 3.0.5
+
+**Queue → Project blocks** groups tasks by their dashboard project. Click the project heading or press Space to fold it. Left and Right collapse and expand it. The heading still shows running tasks, **Up next** and **Needs me** within the current filter. Choose **Hide output** for more space. **Project blocks → Priority list** switches back to a single list. The view and folded projects are saved on this computer for your account.
+
+**All projects share one priority order.** Collapsing a block or filtering the list has no effect on execution. High goes before Normal and Low among eligible tasks. Equal priorities follow the manual order across projects. For example, if one project has a High and a Low task and another project has a Normal task, they can run High, Normal, Low. **Up next** opens the correct block. Use the running count to cycle through live work.
+
+Use **Assign project…** to move a task and link its chat. This keeps the original working folder, permissions and allowance settings. Tasks without a project appear together in **No project**. Missing and hidden project links show **Project unavailable**. Projects with the same name remain separate.
+
+![Project blocks with one collapsed project, a running task and an owner review](packaging/blocks.png)
+
+## Queue and settings in 3.0.4
 
 **Queue** now uses the full window for tasks and output. Choose **New task** to open the editor. You can also start from a project or a chat’s menu. Closing the editor keeps the draft in this window until you change profiles or quit. Sending the task clears it.
 
@@ -212,7 +222,7 @@ Use **Theme** at sign-in or **Settings → Appearance** for **Dark**, **Light** 
 
 [Light dashboard example](packaging/dashboard-light.png) · [Dark dashboard example](packaging/dashboard.png)
 
-**Use the full 3.0.4 download for the browser.** The smaller signed update adds the interface and other tools to compatible installations. It cannot install the rendering engine. Windows ARM64 uses an additional x64 browser helper and requires Windows 11 with x64 emulation for preview. The rest of that client runs natively. Browser verification needs a working Chromium sandbox and the system libraries used by Qt WebEngine.
+**Use the full 3.0.5 download for the browser.** The smaller signed update adds the interface and other tools to compatible installations. It cannot install the rendering engine. Windows ARM64 uses an additional x64 browser helper and requires Windows 11 with x64 emulation for preview. The rest of that client runs natively. Browser verification needs a working Chromium sandbox and the system libraries used by Qt WebEngine.
 
 ## Sign in and choose a profile
 
@@ -504,7 +514,7 @@ Save drafts before restarting. **Update and restart…** verifies a queue backup
 
 **Update safely…** can wait for the current turn to finish or pause it with confirmation. Review optional project checkpoints, select **Prepare update**, save unsent drafts and restart. The app verifies the queue and holds automatic dispatch for review on the next launch. Check other automatic work before enabling the queue. Paused tasks require **Run once**.
 
-**For the publisher** create a public GitHub Release with a numeric tag such as `v3.0.4`. Attach the matching signed `Custom-Codex-3.0.4-Update.zip` from the release folder. Each release needs its own higher three-part version. Use GitHub’s prerelease flag for preview builds and leave drafts unpublished. Do not rename a ZIP from an older build. Only the matching signed ZIP is installed. The app checks its size, GitHub’s SHA-256 digest when provided, the publisher signature, runtime compatibility and signed version. A missing or invalid package stops the update. Keep the private signing key off GitHub. This build does not publish a release or select a public repository for you.
+**For the publisher** create a public GitHub Release with a numeric tag such as `v3.0.5`. Attach the matching signed `Custom-Codex-3.0.5-Update.zip` from the release folder. Each release needs its own higher three-part version. Use GitHub’s prerelease flag for preview builds and leave drafts unpublished. Do not rename a ZIP from an older build. Only the matching signed ZIP is installed. The app checks its size, GitHub’s SHA-256 digest when provided, the publisher signature, runtime compatibility and signed version. A missing or invalid package stops the update. Keep the private signing key off GitHub. This build does not publish a release or select a public repository for you.
 
 **Queue recovery** stores up to three rotating pre-run copies and eight other verified copies per account, plus a pending update copy. Copies can include prompts, project settings, instructions, task links and activity. They stay in the local account data directory and are not encrypted. A restore saves the current queue first. Interrupted or restored tasks require review. Project files and Codex conversations must be backed up separately. A verified recovery copy can be offered after sign-in if the current queue is damaged.
 

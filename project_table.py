@@ -97,16 +97,30 @@ class Records(QAbstractTableModel):
         if direction == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
             return self.headers[section]
 
+    def source_row(self, row):
+        return row
+
+    def record_at(self, row):
+        if 0 <= row < self.rowCount():
+            pos = self.source_row(row)
+            if pos is not None:
+                return self.rows[pos]
+
     def in_progress(self, row):
-        data = self.rows[row]
+        data = self.record_at(row)
+        if data is None:
+            return False
         return data.get("inProgress", False) if self.projects else data["state"] == "Running"
 
     def data(self, index, role):
-        if not index.isValid() or not 0 <= index.row() < len(self.rows):
+        if not index.isValid() or not 0 <= index.row() < self.rowCount():
             return None
-        r = self.rows[index.row()]
+        pos = self.source_row(index.row())
+        if pos is None:
+            return None
+        r = self.rows[pos]
         col = index.column()
-        first, second, color = self.cells[index.row()][col]
+        first, second, color = self.cells[pos][col]
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.AccessibleTextRole):
             lead = ""
             if role == Qt.ItemDataRole.AccessibleTextRole and col == 0 and self.in_progress(index.row()):
@@ -116,7 +130,7 @@ class Records(QAbstractTableModel):
             if not self.projects:
                 if col == 3 and r.get("canPrioritize"):
                     return "Change this task’s next priority · Folder default " + r["folderPriority"]
-                return "\n".join((r["title"], self.cells[index.row()][0][1], r["folder"], r.get("waitReason") or r["reason"],
+                return "\n".join((r["title"], self.cells[pos][0][1], r["folder"], r.get("waitReason") or r["reason"],
                                    " · ".join(filter(None,(r.get("completionStatus"),r.get("completionDetail"))))))
             if col == 0:
                 return "\n".join([r["name"], now_text(r["updated"]), *r["folders"]])
@@ -175,10 +189,10 @@ class Delegate(QStyledItemDelegate):
             draw("In progress" if project else "Running", "#c2dfff", badge.adjusted(21, 0, -3, 0), 12, True)
             detail = second
             if project:
-                detail = first if index.model().rows[index.row()]["progress"] else "Chat active"
+                detail = first if index.model().record_at(index.row())["progress"] else "Chat active"
             draw(detail, MUTED, QRect(x, y + 2, w, 20), 11)
         elif (project and index.column() in (2, 3)) or (
-                not project and index.column() == 3 and index.model().rows[index.row()].get("canPrioritize")):
+                not project and index.column() == 3 and index.model().record_at(index.row()).get("canPrioritize")):
             box = QRect(x - 6, y - 14, w + 6, 29)
             painter.setRenderHint(painter.RenderHint.Antialiasing)
             painter.setPen(paint("#3b525f" if selected else "#334153"))
@@ -209,13 +223,13 @@ class Table(QTableView):
     chosen = Signal(object)
     click_cell = Signal(object, int)
 
-    def __init__(self, projects=True):
+    def __init__(self, projects=True, *, model=Records, delegate=Delegate):
         super().__init__()
         self.projects = projects
         self.setAccessibleName("Projects" if projects else "Task queue")
-        self.records = Records(self, projects)
+        self.records = model(self, projects)
         self.setModel(self.records)
-        self.setItemDelegate(Delegate(self))
+        self.setItemDelegate(delegate(self))
         self.setShowGrid(False)
         self.setWordWrap(False)
         self.setMouseTracking(True)
@@ -251,8 +265,8 @@ class Table(QTableView):
             self.setColumnWidth(3, 115 if width > 850 else 96)
 
     def hit(self, index):
-        if index.isValid():
-            self.click_cell.emit(self.records.rows[index.row()], index.column())
+        if index.isValid() and (record := self.records.record_at(index.row())):
+            self.click_cell.emit(record, index.column())
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return, Qt.Key.Key_Space):
@@ -261,8 +275,7 @@ class Table(QTableView):
             super().keyPressEvent(event)
 
     def current(self):
-        i = self.currentIndex().row()
-        return self.records.rows[i] if 0 <= i < len(self.records.rows) else None
+        return self.records.record_at(self.currentIndex().row())
 
     def update_rows(self, rows, prefer=None):
         key = "key" if self.projects else "id"

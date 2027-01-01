@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QBoxLayout, QButtonGroup, QCheckBox, QDialog, QFil
 from inventory import clean_text, indexed_rows, folder_project, project_roots
 from locations import HOME
 from model_ui import ModelPicker, TaskModel
-from project_table import Table
+from queue_blocks import QueueTable, project_groups
 from task_panel import LimitChoice, TaskLimits
 import task_limits
 import queue_policy
@@ -99,6 +99,8 @@ class AssignProject(Dialog):
         self.home.ws.change(dict(op="queue_project", id=job["id"], profile=job["profile"],
                                  folder=job["folder"], expected=job.get("queueProject"),
                                  queueProject=key, track=choice == TRACK))
+        if key != job.get("queueProject"):
+            self.home.queue.reveal_after_move = job["id"]
         self.home.note(("Task and chat assigned." if job.get("thread") else
                         "Task assigned. Its new chat will join this project.") if key else
                        "Queue link updated. Chat assignment kept.")
@@ -603,6 +605,7 @@ class QueuePage(QWidget):
         self.filter_by = {}
         self.jobs = []
         self.first_view = True
+        self.reveal_after_move = None
         for key, text in (("work", "In queue"), ("needs", "Needs me"), ("all", "All tasks")):
             control = button(text, self.filter_rows, "nav")
             control.setCheckable(True)
@@ -622,13 +625,17 @@ class QueuePage(QWidget):
         self.jump.hide()
         left.addLayout(row(label("Task queue", "heading"), self.count, self.jump, 1,
                            label("Max running", "muted"), self.parallel, self.schedule, self.drain, self.enabled, gap=7))
-        left.addLayout(row(*self.filter_by.values(), self.upcoming, (self.next_line, 1), gap=6))
-        self.table = Table(projects=False)
+        self.view = button("Project blocks ▾", self.view_menu, "compact",
+                           "Group tasks by project or show one priority list. Collapsing a project never pauses it.")
+        left.addLayout(row(*self.filter_by.values(), self.view, self.upcoming, (self.next_line, 1), gap=6))
+        self.table = QueueTable(home.ws.file)
+        self.table.view_changed.connect(self.view_label)
+        self.view_label()
         self.table.setMinimumHeight(110)
         self.table.chosen.connect(self.pick)
         self.table.click_cell.connect(self.priority_menu)
-        self.table.doubleClicked.connect(lambda idx: self.open_linked() if idx.column() != 3 else None)
-        left.addWidget(self.table, 5)
+        self.table.doubleClicked.connect(self.open_row)
+        left.addWidget(self.table, 3)
         self.run = button("Run once", lambda: self.act("run"), "compact")
         self.pause = button("Pause", lambda: self.act("pause"), "compact")
         self.auto = button("Auto off", lambda: self.act("auto"), "compact")
@@ -653,10 +660,11 @@ class QueuePage(QWidget):
         self.limits = button("Limits…", lambda: self.home.dialog(TaskLimits, self.selected), "link",
                              "Review Codex usage and paid API limits for this task")
         self.limits.setAccessibleName("Task limits for selected queue task")
-        left.addLayout(row((self.caption, 1), self.limits, self.fix, self.web, self.health,
+        self.fold_output = button("Hide output", self.toggle_output, "link")
+        left.addLayout(row((self.caption, 1), self.fold_output, self.limits, self.fix, self.web, self.health,
                            button("Full activity", self.full_history, "link")))
         self.output = text_area("Responses and actions from the selected task will appear here.", read=True)
-        left.addWidget(self.output, 4)
+        left.addWidget(self.output, 1)
         box.addLayout(left, 6)
         self.editor = QDialog(home)
         self.editor.setWindowTitle("New task · Custom Codex")
@@ -668,6 +676,40 @@ class QueuePage(QWidget):
         self.scroll = scroller(self.composer)
         col(self.editor, pad=12).addWidget(self.scroll)
         self.editor.finished.connect(self.draft_status)
+
+    def toggle_output(self):
+        visible = self.output.isHidden()
+        self.output.setVisible(visible)
+        self.fold_output.setText("Hide output" if visible else "Show output")
+        if self.table.currentIndex().isValid():
+            self.table.scrollTo(self.table.currentIndex())
+
+    def view_label(self):
+        text = "Project blocks" if self.table.grouped else "Priority list"
+        self.view.setText(text + " ▾")
+        self.view.setAccessibleName("Queue view · " + text)
+
+    def view_menu(self):
+        from PySide6.QtWidgets import QMenu
+        table = self.table
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        for grouped, name in ((True, "Project blocks"), (False, "Priority list")):
+            action = menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(grouped == table.grouped)
+            action.triggered.connect(lambda _, value=grouped: table.set_grouped(value))
+        if table.grouped:
+            menu.addSeparator()
+            for closed, name in ((False, "Expand all in this view"), (True, "Collapse all in this view")):
+                action = menu.addAction(name)
+                action.setEnabled(any(h.collapsed != closed for h in table.records.headings.values()))
+                action.triggered.connect(lambda _, value=closed: table.fold_all(value))
+        menu.popup(self.view.mapToGlobal(self.view.rect().bottomLeft()))
+
+    def open_row(self, index):
+        if index.column() != 3 and self.table.records.record_at(index.row()):
+            self.open_linked()
 
     def open_editor(self):
         self.home.go(1)
@@ -716,8 +758,11 @@ class QueuePage(QWidget):
             if thread:
                 linked.append("Chat: " + thread["title"])
                 row["linkedChat"] = thread["id"]
+                row["chatName"] = thread["title"]
             if project:
                 row["linkedProject"] = project["key"]
+                row["projectName"] = project["name"]
+                row["projectProfile"] = project["profile"]
                 linked.insert(0, project["name"] + (" · " + project["profile"] if project["profile"] != job["profile"] else ""))
             elif job.get("queueProject"):
                 linked.insert(0, "Project unavailable")
@@ -726,6 +771,10 @@ class QueuePage(QWidget):
             from project_review import REVIEW
             row["needsMe"] = bool(row.get("needsMe") or row.get("completionStatus") in REVIEW)
             rows.append(row)
+        groups = project_groups(rows)
+        for row in rows:
+            key = row.get("linkedProject") or row.get("queueProject") or ""
+            row["groupKey"], row["groupName"] = groups[key]
         return rows
 
     def refresh(self, state, projects):
@@ -760,8 +809,9 @@ class QueuePage(QWidget):
             self.upcoming_id = state.get("upNext")
             candidate = next((j for j in jobs if j["id"] == self.upcoming_id), None)
             wait = next((j for j in work if j["state"] != "Running"), None)
+            self.table.upcoming = self.upcoming_id
             if candidate:
-                line = candidate["rule"]["priority"] + "  ·  " + candidate["title"]
+                line = "  ·  ".join((candidate["rule"]["priority"], candidate["groupName"], candidate["title"]))
             elif not settings["enabled"]:
                 line = "Finishing current turns · new starts paused" if running else "Queue paused"
             elif state.get("quiet"):
@@ -790,6 +840,9 @@ class QueuePage(QWidget):
         elif self.filter_by["work"].isChecked():
             jobs = [j for j in jobs if self.in_queue(j)]
         self.table.update_rows(jobs)
+        if self.reveal_after_move:
+            ident, self.reveal_after_move = self.reveal_after_move, None
+            self.table.reveal(ident)
 
     def show_next(self):
         if self.upcoming_id:
@@ -809,14 +862,10 @@ class QueuePage(QWidget):
                 self.select_job(self.home.ws.jobs[-1]["id"])
 
     def select_job(self, ident):
-        if not any(r["id"] == ident for r in self.table.records.rows):
+        if not self.table.reveal(ident) and any(j["id"] == ident for j in self.jobs):
             self.filter_by["all"].setChecked(True)
             self.filter_rows()
-        for i, row in enumerate(self.table.records.rows):
-            if row["id"] == ident:
-                self.table.selectRow(i)
-                self.table.scrollTo(self.table.currentIndex())
-                break
+            self.table.reveal(ident)
 
     def website(self, show_browser):
         from check_controls import project_tools
@@ -916,9 +965,11 @@ class QueuePage(QWidget):
             self.model.setText("Task settings…")
             for control in self.tools:
                 control.setEnabled(False)
-            self.reason.update_text("No tasks in this view." if self.jobs else
+            heading = self.table.records.headings.get(self.table.currentIndex().row())
+            self.reason.update_text("Select a task for actions. All projects share one priority order." if heading else
+                                    "No tasks in this view." if self.jobs else
                                     "Add a task to begin. The highest eligible priority runs first.")
-            self.caption.update_text("Task output")
+            self.caption.update_text(heading.name if heading else "Task output")
             self.output.clear()
             return
         enabled = self.home.state["settings"]["enabled"]
@@ -963,6 +1014,14 @@ class QueuePage(QWidget):
         movable = status != "Running" and not other and job["id"] in peers
         self.up.setEnabled(movable and job["id"] != peers[0])
         self.down.setEnabled(movable and job["id"] != peers[-1])
+        for control, delta, direction in ((self.up, -1, "before"), (self.down, 1, "after")):
+            if control.isEnabled():
+                peer = peers[peers.index(job["id"]) + delta]
+                target = next(j for j in self.jobs if j["id"] == peer)
+                control.setToolTip("Move " + direction + " “" + target["title"] + "” · " +
+                                   target["groupName"] + "\nSame priority across all projects")
+            else:
+                control.setToolTip("Move within this priority across all projects")
         title = job["title"]
         if job.get("continuous"):
             items = job["approved"]

@@ -36,8 +36,15 @@ class InProgressTests(unittest.TestCase):
         self.assertNotEqual(q.selected["id"], self.job["id"])
         self.assertTrue(q.jump.isVisible())
         role = Qt.ItemDataRole.AccessibleTextRole
-        self.assertIn("In progress", q.table.records.index(0, 0).data(role))
-        self.assertNotIn("In progress", q.table.records.index(1, 0).data(role))
+        records = q.table.records
+        self.assertIn("1 running", records.index(0, 0).data(role))
+        for grouped in (True, False, True):
+            q.table.set_grouped(grouped)
+            active = records.positions[self.job["id"]]
+            idle = records.positions[self.ws.jobs[1]["id"]]
+            self.assertIn("In progress", records.index(active, 0).data(role))
+            self.assertNotIn("In progress", records.index(idle, 0).data(role))
+            self.assertEqual(q.selected["id"], self.ws.jobs[1]["id"])
         q.jump.click()
         self.assertEqual(q.selected["id"], self.job["id"])
         # 3.0 accepts next-turn settings while still blocking removal.

@@ -88,7 +88,13 @@ def make_page():
 <li>For background work, select an existing project or add a folder. Choose <b>Continue in queue</b> or <b>New task here</b> and review the instructions.</li>
 <li>Choose manual start or <b>Run and auto-resume</b>, then click <b>Queue task</b>. For an active chat, use <b>Queue for later</b> and start it manually after the current turn ends.</li>
 <li>Keep the computer awake and the app running. You can enable background launch in Settings.</li></ol></details>
-<details open><summary>New in 3.0.4 · Schedule the queue</summary>
+<details open><summary>New in 3.0.5 · Project blocks</summary>
+<p>Group tasks by project in <b>Queue</b>. Click a heading or use Space, Left or Right to fold or expand it. Use <b>Hide output</b> to make room. The <b>Project blocks</b> menu also offers a single <b>Priority list</b>.</p>
+<figure><img loading="lazy" src="{inline(HERE/'blocks.png')}" alt="Three projects in one queue with the second block collapsed"><figcaption>Running work, the next task and manual checks stay visible on the block headings.</figcaption></figure>
+<p>All projects still share one priority order. Collapsing a block never pauses its tasks. Select <b>Up next</b> or the running count to reveal a task. The queue remembers your view for this account on this computer.</p>
+<p>Choose <b>Assign project…</b> to group a task and its chat without changing its folder, permissions or allowance rules. Unassigned tasks stay together in <b>No project</b>.</p>
+</details>
+<details><summary>Queue and settings in 3.0.4</summary>
 <p><b>Queue → New task</b> opens the editor. Close it to keep a draft in this window. Use <b>Max running</b> to choose 1–8 independent tasks. The default is 1. The highest-priority eligible task gets the next free slot. Choose <b>Up next</b> to inspect the task and see why it waits.</p>
 <figure><img loading="lazy" src="{inline(HERE/'queue.png')}" alt="Task queue with a running task, upcoming work and one manual check"><figcaption>The editor opens separately so you can see the queue and output together.</figcaption></figure>
 <p>Click a task’s <b>Priority</b> to move it ahead or choose <b>Follow folder</b> to use the folder default. Tasks sharing a chat, checklist or overlapping folders take turns. Desktop tool tasks, individual Codex percentage caps and shared API budgets also restrict parallel use. Reducing the maximum lets active work finish.</p>

@@ -136,6 +136,30 @@ with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_val
     win.hosted.queue.select_job(current["id"])
     capture("queue")
     q = win.hosted.queue
+    extra = [
+        dict(queue[1], id="extra-1", title="Check import validation", thread="", queueProject=profile+"/project/1"),
+        dict(queue[1], id="extra-2", title="Review keyboard shortcuts", thread="", queueProject=profile+"/project/1"),
+        dict(queue[2], id="extra-3", title="Verify the printed calendar", prompt="Check a sample printout.")]
+    ws.jobs.extend(extra)
+    ws.catalog_revision += 1
+    win.tick()
+    q.filter_by["all"].click()
+    q.fold_output.click()
+    # Extra examples show the same fixture in both layouts and themes.
+    q.table.toggle(list(q.table.records.headings)[1])
+    q.select_job(current["id"])
+    capture("blocks")
+    appearance.apply(app, "light")
+    capture("queue-light")
+    q.table.set_grouped(False)
+    capture("priority-list")
+    appearance.apply(app, "dark")
+    q.table.set_grouped(True)
+    q.table.fold_all(False)
+    q.fold_output.click()
+    del ws.jobs[-len(extra):]
+    ws.catalog_revision += 1
+    win.tick()
     q.filter_by["needs"].click()
     capture("needs-me")
     q.filter_by["work"].click()

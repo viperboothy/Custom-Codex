@@ -1,4 +1,4 @@
-Custom Codex 3.0.4  |  Desktop preview
+Custom Codex 3.0.5  |  Desktop preview
 
 Open the app
   • Windows. Extract the complete ZIP, then open Custom Codex.exe.
@@ -10,7 +10,19 @@ Codex installation is needed for the main window. Use your own OS account.
 These are unsigned preview builds. Your OS or administrator may restrict
 opening unsigned software. No administrative access is required by the launcher.
 
-New in 3.0.4
+New in 3.0.5
+  • Queue groups tasks in project blocks. Click a heading or use
+    Space, Left and Right to collapse or expand a project. Use the
+    Project blocks menu to fold all visible projects or switch to
+    Priority list. Hide output makes more room for the queue.
+  • Folding a block never pauses work. The highest eligible priority
+    wins the next slot across all projects. Use Up next or the running
+    count to reveal a task. Arrows reorder equal priorities globally.
+  • Assign project links a task and its chat without moving the folder
+    or changing payment rules. No project holds unassigned tasks.
+    Your view and folded projects are remembered on this computer.
+
+Queue and settings in 3.0.4
   • Queue > New task opens the editor. Closing it keeps a draft until
     you switch profiles or quit. You can also start from Projects or Chat.
   • Max running starts at 1. Choose up to 8 independent queue tasks.
@@ -120,7 +132,7 @@ Choose Dark, Light or Follow system. Dark is the default. The app saves
 your choice on this computer, including for its browser controls.
 
 Check a website
-Use the complete 3.0.4 download to get the browser engine. The small
+Use the complete 3.0.5 download to get the browser engine. The small
 signed update cannot install it. On Windows ARM64, preview requires
 Windows 11 with x64 emulation. The browser needs a working sandbox.
 
@@ -326,7 +338,7 @@ Forgetting the folder and deleting chats keep existing encrypted copies.
 
 Application updates
 Open Updates in the footer. In 3.0.1 and earlier, use the
-folder containing the signed ZIP to upgrade to 3.0.4. Leave the
+folder containing the signed ZIP to upgrade to 3.0.5. Leave the
 ZIP intact. Use a full download for a runtime change.
 
 In 3.0.2, choose Local folder or GitHub Releases. For GitHub, enter the
