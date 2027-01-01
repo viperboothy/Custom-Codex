@@ -127,8 +127,23 @@ class StartReview(Dialog):
         self.actions.insertWidget(0, self.open_one)
         self.actions.insertWidget(2, self.queue_btn)
         self.items.itemChanged.connect(self.review)
+        import context_menus
+        context_menus.bind(self.items, self.task_menu)
         self.items.setCurrentRow(0)
         self.review()
+
+    def task_menu(self, menu, index):
+        from context_menus import list_menu
+        rows = self.items.checked_rows()
+        pinned = menu.current
+        menu.current = lambda: pinned() and self.items.checked_rows() == rows
+        list_menu(self.items, menu, index, noun="task")
+        menu.link(self.open_one)
+        if rows == [index.row()]:
+            menu.link(self.split_btn)
+        menu.addSeparator()
+        menu.buttons(self.select_all, self.clear, self.queue_btn)
+        menu.link(self.save_btn, f"Start selected ({len(rows)})")
 
     def mark_all(self, active):
         self.items.mark_all(active)

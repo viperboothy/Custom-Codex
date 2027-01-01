@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QListView, QStyledIte
     QSizePolicy, QVBoxLayout, QWidget)
 
 from locations import ROOT
+import context_menus
 
 MINT = "#72e4c2"
 BLUE = "#9abffa"
@@ -368,6 +369,7 @@ def message(parent, title, text, confirm="", danger=False):
 class Dialog(QDialog):
     def __init__(self, parent, title, width=490, action="Save"):
         super().__init__(parent)
+        context_menus.dialog(self)
         self.setWindowTitle(title + " · Custom Codex")
         self.setWindowIcon(icon())
         self.setMinimumWidth(min(width, self.screen().availableGeometry().width() - 40))
@@ -387,6 +389,13 @@ class Dialog(QDialog):
             self.actions.addWidget(self.save_btn)
         else:
             self.actions.addWidget(button("Close", self.accept))
+
+    def showEvent(self, event):
+        context_menus.lists(self)
+        super().showEvent(event)
+
+    def item_menu(self, view, *controls, noun="item"):
+        context_menus.list_buttons(view, *controls, noun=noun)
 
     def field(self, title, editor):
         self.body.addWidget(label(title, "subhead"))

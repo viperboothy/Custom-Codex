@@ -43,6 +43,32 @@ def board(settings, key):
     return settings.get("roadmaps", {}).get(key, {})
 
 
+def _valid_budget(amount, count, team, no_limit=False, ceiling=0):
+    """An empty or damaged limit must never opt a team into uncapped work."""
+    if (type(amount) is not int or not 0 <= amount <= task_limits.TOKEN_MAX or type(no_limit) is not bool
+            or type(ceiling) is not int or not 0 <= ceiling <= task_limits.TOKEN_MAX):
+        return False
+    if ceiling and not 0 < amount <= ceiling:
+        return False
+    if no_limit:
+        return team and amount == 0
+    return amount >= count or (not team and amount == 0)
+
+
+def _valid_record_budget(item):
+    if item.get("split") and item.get("noLimit") and "sourceCap" not in item:
+        return False
+    return _valid_budget(item.get("budget"), len(item["work"]), item["team"],
+                         item.get("noLimit",False), item.get("sourceCap",0))
+
+
+def _valid_role_limit(job):
+    if "roleTokenLimit" not in job:
+        return True
+    limit = job["roleTokenLimit"]
+    return type(limit) is int and 0 < job.get("limitTokens", 0) <= limit <= task_limits.TOKEN_MAX
+
+
 def validate(settings, jobs):
     """Refuse damaged boards before the scheduler can consume their task links."""
     index = {job["id"]: job for job in jobs}
@@ -76,10 +102,9 @@ def validate(settings, jobs):
                         or not key.startswith(original["profile"] + "/") or original["state"] not in ("Staged","Paused")):
                     raise ValueError("The agent team and original task no longer match.")
             if (type(item["parallel"]) is not int or not 1 <= item["parallel"] <= MAX_TEAM
-                    or type(item["team"]) is not bool or type(item["budget"]) is not int
-                    or not 0 <= item["budget"] <= task_limits.TOKEN_MAX or not isinstance(work, list)
+                    or type(item["team"]) is not bool or not isinstance(work, list) or not _valid_record_budget(item)
                     or len(work) != len(steps) + 2 * item["team"] or len(work) != len(set(work))
-                    or (item["team"] and (not 2 <= len(steps) <= MAX_TEAM or item["budget"] < len(work)
+                    or (item["team"] and (not 2 <= len(steps) <= MAX_TEAM
                                          or item["parallel"] > len(steps)))
                     or (not item["team"] and item["parallel"] != 1)):
                 raise ValueError
@@ -91,7 +116,7 @@ def validate(settings, jobs):
                                 else work[i-1:i] if i else [])
                 gate = ("Delegation" if stage == "lead" else "Automatic" if stage == "combine" else
                         steps[i - item["team"]]["gate"])
-                if (job["boardTask"] != ident or job["queueProject"] != key
+                if (not _valid_role_limit(job) or job["boardTask"] != ident or job["queueProject"] != key
                         or not key.startswith(job["profile"] + "/") or job["boardStage"] != stage
                         or job.get("dependsOn", []) != dependencies
                         or job.get("chatMode") != _mode(item, stage, i)
@@ -224,7 +249,8 @@ def save_item(ws, key, data, expected=None):
             _require(item["status"] in ("Proposed", "Approved", "Implemented"),
                      "Close the current batch first. Verified work stays in history.")
             # A revised proposal has no results yet. Retain the old reports in Queue.
-            item = {k: v for k, v in item.items() if k not in ("work", "team", "parallel", "budget", "split", "readers")}
+            item = {k: v for k, v in item.items() if k not in
+                    ("work", "team", "parallel", "budget", "split", "readers", "sourceCap", "noLimit")}
         else:
             item = dict(id=uuid4().hex, revision=0)
         thread = data.get("thread", "")
@@ -321,13 +347,13 @@ def steps_for(item):
 
 
 def make_batch(ws, key, expected, *, folder, team=False, roles=(), parallel=1, budget=0,
-               automatic=False, test="", model=""):
+               automatic=False, test="", model="", no_limit=False):
     """Review one goal, optionally with its own team or automatic continuation."""
     with ws.lock:
         project = _target(ws, key)
         item, batch = _prepare_batch(ws, project, expected, inventory.project_folders(ws, key), folder=folder,
                                      team=team, roles=roles, parallel=parallel, budget=budget,
-                                     automatic=automatic, test=test, model=model)
+                                     automatic=automatic, test=test, model=model, no_limit=no_limit)
         records = board(ws.settings, key).copy()
         records[item["id"]] = item
         _commit(ws, key, records, ws.jobs + batch)
@@ -432,13 +458,13 @@ def split_hold(ws, job):
             if not checklist_item(job):
                 return "This checklist is complete. Select unfinished work."
     if job.get("pc") or job.get("limitPercent") or job.get("testCommand") or task_payment(job) == "api_only":
-        return "Review task settings. Teams use a combined token cap without desktop access, paid usage or automatic tests."
+        return "Review Task settings. Teams require Codex only, no percentage limit, desktop access or automatic tests."
     if len(team_request(job)) > TEXT_FIELDS["details"]:
         return "Keep the team request within 8,000 characters. The original task has been left intact."
     return ""
 
 
-def split_task(ws, key, ident, expected, roles, parallel, budget, automatic=False):
+def split_task(ws, key, ident, expected, roles, parallel, budget, automatic=False, *, no_limit=False):
     """Convert fresh work or hold a started task while a team tackles its next step."""
     import queue_policy
     with ws.lock:
@@ -450,7 +476,7 @@ def split_task(ws, key, ident, expected, roles, parallel, budget, automatic=Fals
         _require(type(roles) is list and 2 <= len(roles) <= MAX_TEAM and
                  all(isinstance(r, dict) and type(r.get("readOnly")) is bool for r in roles),
                  "Review access for each of 2–8 workers.")
-        _require(type(budget) is int and (not source.get("limitTokens") or budget <= source["limitTokens"]),
+        _require(type(budget) is int and (not source.get("limitTokens") or 0 < budget <= source["limitTokens"]),
                  "Keep the combined budget within the original task limit.")
         _require(not automatic or ws.settings["enabled"], "Enable the queue first or choose manual starts.")
         project = _target(ws, key)
@@ -466,13 +492,13 @@ def split_task(ws, key, ident, expected, roles, parallel, budget, automatic=Fals
                                 steps="\n".join(steps)))
         _require(len(fields_in["steps"]) == len(roles), "Enter one non-empty assignment per worker.")
         item = dict(fields_in, id=uuid4().hex, revision=0, status="Approved", dependencies=[], thread="",
-                    implementation="", verification="", split=True,
+                    implementation="", verification="", split=True, sourceCap=source.get("limitTokens",0),
                     readers=[n for n,r in enumerate(roles) if r["readOnly"]])
         records = board(ws.settings, key).copy()
         # Pass the unsaved goal explicitly. Nothing is visible until _commit succeeds.
         item, batch = _prepare_batch(ws, project, item, folders, folder=source["folder"], team=True,
                                      roles=roles, parallel=parallel, budget=budget, automatic=automatic,
-                                     model=source.get("selectedModel",""), source=source)
+                                     model=source.get("selectedModel",""), source=source, no_limit=no_limit)
         batch[-1]["title"] = source["title"] + " · Combined report"
         if assisting(source):
             _require(key == source["queueProject"], "Keep the team with the original project.")
@@ -491,7 +517,7 @@ def split_task(ws, key, ident, expected, roles, parallel, budget, automatic=Fals
 
 
 def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=(), parallel=1,
-                   budget=0, automatic=False, test="", model="", source=None):
+                   budget=0, automatic=False, test="", model="", source=None, no_limit=False):
     """Validate a roadmap item and prepare ordinary jobs without publishing any of them."""
     key = project["key"]
     item = expected if source is not None else _current(ws, key, expected)
@@ -509,9 +535,8 @@ def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=
     else:
         parallel = 1
     count = len(steps) + 2 * team
-    _require(type(budget) is int and 0 <= budget <= task_limits.TOKEN_MAX and
-             (budget >= count or (not team and not budget)),
-             "Set a combined Codex token limit with a positive share for each agent.")
+    _require(_valid_budget(budget, count, team, no_limit, item.get("sourceCap",0)),
+             "Give each task a positive token share or explicitly choose No limit for the team.")
     test = _text(test, 512, "the test command", one_line=True)
     if test:
         task_control.validate_test(test)
@@ -572,6 +597,8 @@ def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=
             folder, model, workers)
     record = dict(item, status="Queued", work=[j["id"] for j in batch], parallel=parallel,
                   budget=budget, team=team, revision=item["revision"] + 1, modified=time.time())
+    if team:
+        record["noLimit"] = no_limit
     return record, batch
 
 
@@ -591,6 +618,8 @@ def usage(batch):
 
 
 def _budget_reason(item, batch):
+    if not _valid_record_budget(item) or any(not _valid_role_limit(j) for j in batch):
+        return "Review the combined token limit in Projects → Roadmap"
     if item.get("budget"):
         if any(j.get("missingTokens") and j["state"] != "Done" for j in batch):
             return "Missing Codex usage · review the affected agent's task limit"
@@ -769,7 +798,7 @@ def confirm_step(ws, key, expected, job_id, run, note, assignments=()):
         _replace(ws, key, item, [updates.get(j["id"], j) for j in ws.jobs])
 
 
-def raise_budget(ws, key, expected, budget):
+def raise_budget(ws, key, expected, budget, *, no_limit=False):
     with ws.lock:
         _target(ws, key)
         item = _current(ws, key, expected)
@@ -779,12 +808,31 @@ def raise_budget(ws, key, expected, budget):
         _require(not any(j["state"] == "Running" or j.get("ownerHold") for j in batch),
                  "Wait for active work and release manual locks before changing the limit.")
         old = item.get("budget", 0)
-        _require(old and type(budget) is int and budget <= task_limits.TOKEN_MAX and
-                 budget // len(batch) > old // len(batch), "Choose a larger token share for each task.")
-        # Explicitly reduced per-task caps stay in place. Paused tasks still need manual review.
-        updates = {j["id"]: dict(j, limitTokens=budget // len(batch)) for j in batch
-                   if j["state"] != "Done" and j["limitTokens"] == old // len(batch)}
-        _replace(ws, key, item, [updates.get(j["id"], j) for j in ws.jobs], budget=budget)
+        _require(_valid_record_budget(item) and all(_valid_role_limit(j) for j in batch)
+                 and _valid_record_budget(dict(item,budget=budget,noLimit=no_limit)),
+                 "Choose a valid combined limit within the original task allowance.")
+        old_share, share = old // len(batch), budget // len(batch)
+        _require((old or item.get("noLimit")) and (old and no_limit or share > old_share),
+                 "Choose a larger token share for each task.")
+        if not old:
+            _require(not any(j.get("missingTokens") for j in batch) and budget > usage(batch),
+                     "Review the recorded usage and choose a limit above the amount already used.")
+        # Remember a role's own cap even when a temporary team share is smaller.
+        updates = {}
+        for job in batch:
+            if job["state"] == "Done":
+                continue
+            limit = job.get("limitTokens", 0)
+            personal = job.get("roleTokenLimit", 0)
+            if limit and (not old or limit < old_share):
+                personal = limit
+            effective = min(personal, share) if personal and share else personal or share
+            if effective != limit or personal != job.get("roleTokenLimit", 0):
+                updated = dict(job, limitTokens=effective, editVersion=job.get("editVersion", 0)+1)
+                if personal:
+                    updated["roleTokenLimit"] = personal
+                updates[job["id"]] = updated
+        _replace(ws, key, item, [updates.get(j["id"], j) for j in ws.jobs], budget=budget, noLimit=no_limit)
 
 
 def close_batch(ws, key, expected):
@@ -808,5 +856,5 @@ def close_batch(ws, key, expected):
                 job = dict(job, state="Paused", auto=False, once=False, boardClosed=True)
             jobs.append(job)
         item,jobs = _release_original(ws,item,jobs)
-        proposal = {k: v for k, v in item.items() if k not in ("split", "readers")}
+        proposal = {k: v for k, v in item.items() if k not in ("split", "readers", "noLimit", "sourceCap")}
         _replace(ws, key, proposal, jobs, work=[], status="Proposed", budget=0, team=False)

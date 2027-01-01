@@ -17,11 +17,17 @@ These are unsigned preview builds. Your OS or administrator may restrict
 opening unsigned software. No administrative access is required by the launcher.
 
 New in 4.0.0
-  • In Queue, select a new manual project task. Choose More >
-    Split into agents. Set a shared token limit and check the 2–8
-    worker assignments. Approve the lead's plan in Projects >
-    Roadmap and goals. Readers can share a folder. Overlapping
-    edits take turns. Queue > Max running also limits concurrency.
+  • Right-click a task, block, project, chat or roadmap item for
+    its actions. Shift+F10 opens the focused row's menu. Right-click
+    an empty area in the main window for Go to and Settings.
+  • In Queue, select one unfinished task and choose Split into agents.
+    A paused checklist can get help on its next unfinished step.
+    Review 2–8 assignments and set a combined Codex token cap or
+    tick No limit. The original task cap, individual limits, daily
+    limits and reserve still apply. Usage can increase.
+    Approve the lead's plan in Projects > Roadmap and goals.
+    Readers can share a folder. Overlapping edits take turns.
+    Queue > Max running also limits concurrency.
   • More > Move task to lets you change an independent task's
     ChatGPT or Codex profile within the same account. Unfinished
     work pauses. Find the original chat in More > Previous chats.
@@ -64,8 +70,9 @@ New in 4.0.0
     side chat, skills, local reports and previews beside Chat.
   • Choose Projects > Roadmap and goals. Save a proposal, set checks
     and dependencies, then approve and request Queue work separately.
-    Review evidence before verifying. Teams need a combined token
-    limit. Reported usage can lag. Overlapping folders take turns.
+    Review evidence before verifying. Select a team and open
+    Activity > Team limit to change its cap while idle. Reported
+    usage can lag. Overlapping folders take turns.
     Check timers, pause reasons and pending decisions in Queue.
   • Keep sensitive content out of reports, notes, prompts and exports.
     These tools save local files. Messages and selected context you

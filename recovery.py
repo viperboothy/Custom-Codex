@@ -34,7 +34,7 @@ def identity(queue):
     # Only stable fields. Activity and allowance refresh while a dialog is open.
     keys = ("id", "profile", "folder", "thread", "lastTurn", "title", "prompt", "auto", "once", "pc",
             "state", "runs", "projectId", "queueProject", "payment", "selectedModel", "effort", "speed", "checkpoint", "webCheck",
-            "dependsOn", "continuous", "approved", "taskPriority", *task_limits.FIELDS, "approvalPolicy",
+            "dependsOn", "continuous", "approved", "taskPriority", *task_limits.FIELDS, "roleTokenLimit", "approvalPolicy",
             "codexTokens", "codexDrops", "spentMicros", "unpricedTurns", "limitReason", "limitComplete",
             "missingAllowance", "missingTokens", "boardTask", "boardStage", "boardRole", "boardGate",
             "boardConfirmed", "boardPending", "boardDelegation", "boardEvidence", "boardReply", "chatMode",

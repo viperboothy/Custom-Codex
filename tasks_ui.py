@@ -755,6 +755,16 @@ class QueuePage(QWidget):
         self.scroll = scroller(self.composer)
         col(self.editor, pad=12).addWidget(self.scroll)
         self.editor.finished.connect(self.draft_status)
+        import context_menus
+        context_menus.bind(self.table, self.row_menu)
+        context_menus.readout(self.output, self.output_actions)
+        context_menus.dialog(self.editor)
+
+    def output_actions(self, menu):
+        job = self.selected
+        current = self.menu_target(job) if job else lambda: not self.selected
+        menu.addAction("Full activity", lambda: self.full_history() if current() else None)
+        menu.addAction(self.fold_output.text(), self.fold_output.click)
 
     def toggle_output(self):
         visible = self.output.isHidden()
@@ -1064,22 +1074,84 @@ class QueuePage(QWidget):
         menu.popup(self.table.viewport().mapToGlobal(self.table.visualRect(idx).bottomLeft()))
         menu.aboutToHide.connect(menu.deleteLater)
 
+    def menu_target(self, job):
+        expected = queue_policy.selection_token(job, self.home.state["settings"])
+        def current():
+            return bool(self.selected and self.isVisible() and not self.home.ws.closing and
+                        queue_policy.selection_token(self.selected, self.home.state["settings"]) == expected)
+        return current
+
+    def row_menu(self, menu, index):
+        table = self.table
+        row = index.row()
+        block = table.records.headings.get(row)
+        selecting = table.records.selecting
+        checked = table.checked.copy()
+        pinned = menu.current
+        menu.current = lambda: pinned() and table.checked == checked and table.records.selecting == selecting
+        if block:
+            menu.entry("Expand block" if block.collapsed else "Collapse block", lambda: table.toggle(row))
+            menu.entry("Start block…", lambda: self.start_block(block))
+            members = [j for j in table.records.rows if j["groupKey"] == block.key and not j.get("selectionHold")]
+            def mark_block():
+                table.set_selecting(True)
+                table.activate_block(block)
+            clear = members and all(j["id"] in checked for j in members)
+            menu.entry("Deselect block" if clear else "Select block", mark_block, bool(members))
+            if not selecting:
+                menu.link(self.split_agents)
+            menu.copy("Copy block name", block.name)
+        elif (job := table.current()):
+            if not selecting:
+                menu.current = self.menu_target(job)
+                menu.buttons(self.run, self.pause, self.auto)
+                menu.addSeparator()
+                menu.buttons(self.split_agents, self.open_chat, self.open_project)
+                menu.entry("Move task to…", lambda: self.home.dialog(MoveTask, job))
+                menu.addSeparator()
+            def mark():
+                table.set_selecting(True)
+                table.mark(job)
+            menu.entry("Deselect task" if job["id"] in checked else "Select task", mark,
+                       job["id"] in table.records.eligible)
+            if not selecting:
+                settings = menu.section("Task settings")
+                settings.link(self.model, "Edit task…")
+                settings.buttons(self.limits, self.assign, self.rule)
+                settings.link(self.up, "Move up")
+                settings.link(self.down, "Move down")
+                more = menu.section("More")
+                self.more_menu(more, job, compact=True)
+                more.entry("Full activity", self.full_history)
+                menu.copy("Copy task title", job["title"])
+                menu.addSeparator()
+                menu.link(self.remove, "Remove…")
+        if selecting:
+            menu.addSeparator()
+            menu.buttons(self.queue_selected, self.start_selected)
+            if not block and job and checked == {job["id"]}:
+                menu.link(self.split_agents)
+            menu.buttons(self.select_all, self.clear_tasks, self.select_tasks)
+
     def actions_menu(self):
-        from PySide6.QtWidgets import QMenu
+        from context_menus import Menu
+        if self.selected:
+            menu = Menu(self, self.menu_target(self.selected))
+            self.more_menu(menu, self.selected)
+            menu.open_at(self.more_actions.mapToGlobal(self.more_actions.rect().bottomLeft()))
+
+    def more_menu(self, menu, job, *, compact=False):
         from approval_ui import ApprovalCentre
-        job = self.selected
-        if not job:
-            return
-        menu = QMenu(self)
         current = job["profile"] == self.home.state["settings"]["profile"]
-        menu.addAction("Move task to…", lambda: self.home.dialog(MoveTask, job))
+        if not compact:
+            menu.entry("Move task to…", lambda: self.home.dialog(MoveTask, job))
         from queue_agents import open_team
-        if not (job.get("reviewTeam") or job.get("boardTask")):
-            menu.addAction("Split into agents…", lambda: open_team(self.home, job))
+        if not compact and not (job.get("reviewTeam") or job.get("boardTask")):
+            menu.entry("Split into agents…", lambda: open_team(self.home, job))
         if job.get("pastChats"):
-            history = menu.addMenu("Previous chats")
+            history = menu.section("Previous chats")
             for i, prior in enumerate(reversed(job["pastChats"]), 1):
-                history.addAction(f'{i} · ' + view_label(prior["profile"]),
+                history.entry(f'{i} · ' + view_label(prior["profile"]),
                                   lambda checked=False, link=prior: self.previous_chat(link))
         menu.addSeparator()
         from roadmap import in_batch
@@ -1087,33 +1159,31 @@ class QueuePage(QWidget):
         closed = job.get("boardClosed", False)
         if current and (managed or closed):
             from roadmap_ui import open_board
-            menu.addAction("View roadmap and agents…",
+            menu.entry("View roadmap and agents…",
                            lambda: open_board(self.home, {"key": job["queueProject"]}))
         confirm = task_stats.confirmation_choice(job)
         if current and confirm is not None:
-            menu.addAction("Mark task complete…" if confirm else "Undo task completion…",
+            menu.entry("Mark task complete…" if confirm else "Undo task completion…",
                            lambda: self.confirm_task(job, confirm))
         if current and not closed and job["state"] == "Paused" and not job.get("nextSettings") and not job.get("limitComplete"):
-            menu.addAction("Release manual hold…" if job.get("ownerHold") else "Lock for manual review…",
+            menu.entry("Release manual hold…" if job.get("ownerHold") else "Lock for manual review…",
                            lambda: self.owner_hold(job))
         if job["state"] == "Running":
-            menu.addAction("Cancel pause after turn" if job.get("pauseAfter") else "Pause after this turn",
+            menu.entry("Cancel pause after turn" if job.get("pauseAfter") else "Pause after this turn",
                            lambda: self.home.change("pause_after", id=job["id"])).setEnabled(current)
         if current and not job.get("ownerHold") and not job.get("reviewTeam"):
             if (job.get("sharedChat") and not job.get("sent") and not job.get("lastTurn")
                     and job["state"] not in ("Running", "Done")):
-                menu.addAction("Leave shared chat…", lambda: self.leave_shared(job))
-            menu.addAction("Duplicate as manual task…", lambda: self.duplicate(job)).setEnabled(not managed and not closed)
-            menu.addAction("Permissions…", lambda: self.home.dialog(ApprovalCentre, job, "folder"))
+                menu.entry("Leave shared chat…", lambda: self.leave_shared(job))
+            menu.entry("Duplicate as manual task…", lambda: self.duplicate(job)).setEnabled(not managed and not closed)
+            menu.entry("Permissions…", lambda: self.home.dialog(ApprovalCentre, job, "folder"))
         from review_ui import open_task
         from builds_ui import Builds
-        menu.addAction("Verify completion…",lambda:open_task(self.home,job))
-        menu.addAction("Prepare testing build…",lambda:self.home.dialog(Builds,job["folder"]))
-        menu.addAction("Task report…", lambda: self.report(job))
+        menu.entry("Verify completion…",lambda:open_task(self.home,job))
+        menu.entry("Prepare testing build…",lambda:self.home.dialog(Builds,job["folder"]))
+        menu.entry("Task report…", lambda: self.report(job))
         if current and job.get("nextSettings"):
-            menu.addAction("Discard pending changes", lambda: self.home.change("clear_changes", id=job["id"]))
-        menu.popup(self.more_actions.mapToGlobal(self.more_actions.rect().bottomLeft()))
-        menu.aboutToHide.connect(menu.deleteLater)
+            menu.entry("Discard pending changes", lambda: self.home.change("clear_changes", id=job["id"]))
 
     def previous_chat(self, link):
         if self.home.use_profile(link["profile"], "Open the previous conversation"):
@@ -1423,8 +1493,21 @@ class Activity(QWidget):
         self.jump.hide()
         body.addLayout(row(label("Activity", "heading"), self.jump, 1, (self.which, 2), (self.search, 2), self.latest))
         self.output = text_area("When you queue a task, its instructions, actions and replies appear here.", read=True)
+        from context_menus import readout
+        readout(self.output, self.output_actions)
         body.addWidget(self.output, 1)
         body.addWidget(label("Showing up to 750 local events, including removed tasks.", "muted"))
+
+    def output_actions(self, menu):
+        menu.addAction("Find in activity", self.search.setFocus)
+        menu.addAction("Latest", self.latest.click)
+        ident = self.which.currentData()
+        if ident:
+            def show():
+                if ident == self.which.currentData() and any(j["id"] == ident for j in self.home.state["jobs"]):
+                    self.home.go(1)
+                    self.home.queue.select_job(ident)
+            menu.addAction("Open in queue", show)
 
     def show_running(self):
         ids = [j["id"] for j in self.home.state["jobs"] if j["state"] == "Running"]

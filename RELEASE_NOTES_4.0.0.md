@@ -8,13 +8,28 @@ Open a saved chat, follow a live reply, and send a correction without starting a
 
 **What stays local** — Boards, skill copies, drafts, reports, notifications and previews use this computer. Nothing in Help & Support uploads reports. The app still sends the messages and context you choose through the existing Codex and approved API connections. A side question, compaction, a follow-up or a team can consume additional allowance. Existing optional update checks, local sync, billing, browser and project permissions retain their own controls. Keep sensitive data out of shared exports.
 
+## Right-click shortcuts
+
+Right-click a row or focus it and press **Shift+F10**. Choosing an action uses the same permissions and confirmation steps as the corresponding button. Right-click an empty part of the main window to find page actions, **Go to**, **Refresh** and **Settings**.
+
+- **Queue** offers task controls, **Split into agents…**, **Move task to…**, settings, output and **More**. Right-click a project heading to expand, collapse, select or review the whole block. **Start block…** opens a review. Checkboxes change only when you choose a selection action. Bulk actions apply to the checked tasks.
+- **Projects** offers the project queue, roadmap, new work, checks, builds and project tools. **Delete project…** still requires review. **Hide** keeps the project available in Hidden projects.
+- **Chat** offers actions for conversations, drafts, project groups and individual messages. Right-clicking an unopened draft or a chat from another profile gives you a choice before opening it.
+- **Activity** keeps text selection and adds search and navigation to its menu. **Settings** offers category shortcuts. Right-click items in a roadmap, the team activity list, notifications, approvals, reports and other dialogs for their available actions. Text editors retain their usual editing menus.
+
 ## Split a task into agents
 
 1. In **Queue → All tasks**, select one unfinished task and choose **Split into agents…** below the list. With **Select tasks** on, tick exactly one task. From **Projects → Select queue tasks** or **Start block**, tick one row and use the same button. Pause scheduled work first.
-2. Choose 2–8 **Workers**, set **Concurrent** and enter a **Combined Codex tokens** limit. The limit covers one planning turn, a turn per worker and one combined report. A fresh task’s original token cap remains the upper bound. Actual usage arrives after turns and can exceed estimates.
+2. Choose 2–8 **Workers** and set **Concurrent**. Under **Combined Codex tokens**, enter a total or tick **No limit**. The total covers one planning turn, a turn per worker and one combined report. A fresh task’s original token cap remains the upper bound. Actual usage arrives after turns and can exceed estimates.
 3. Open **Assignments**. Give each worker a distinct job, for example checking keyboard navigation and reviewing tests. Workers start read-only. Tick **Allow edits** individually and describe the change each editor should make.
 4. Create the team. By default the app selects the new lead for a manual start. Enable the queue and choose **Run once** on the lead when ready. With the queue enabled you can instead tick **Start the lead now and continue automatically after my review** before creating the team.
 5. Choose **Review team… → Manage work…** on a team row or open **Projects → Roadmap and goals**. Read the lead’s plan and approve or revise the assignments. In manual mode, request the worker turns and then the combined report separately. In automatic mode, eligible workers and the report follow the approved plan.
+
+**Changing a team limit**
+
+**No limit** removes the optional combined cap and its automatic per-role shares. It is off by default. It gives no extra Codex allowance. Daily limits, reserve, individual caps, concurrency, approvals and usage tracking still apply. A team can use more tokens than a single task. If the original task has a token cap, or an older split has no record of its original cap, the option is unavailable.
+
+For an existing team, open **Projects → Roadmap and goals**, select the item, open **Activity** and choose **Team limit…** when the team is idle. You can raise a cap, select **No limit** on an eligible team, or clear it and enter a new total above the usage already recorded. A restored cap includes previous usage. Resolve missing usage first. Manual holds and smaller role limits are preserved.
 
 **What happens to the original task**
 
@@ -141,9 +156,9 @@ In **Projects**, select a local project and open **Roadmap and goals**.
 
 ### Coordinate independent tasks
 
-For two to eight independent steps, choose **Coordinate a team** when reviewing Queue work. Give each worker a distinct role and an approved folder. Select concurrency and a combined token limit. The lead proposes assignments in a read-only turn. Review and confirm those assignments before workers can start. A final read-only lead turn combines their reports. Use **Activity** to review, pause or stop a specific worker.
+For two to eight independent steps, choose **Coordinate a team** when reviewing Queue work. Give each worker a distinct role and an approved folder. Choose concurrency, then enter a combined token limit or tick **No limit**. The lead proposes assignments in a read-only turn. Review and confirm those assignments before workers can start. A final read-only lead turn combines their reports. Use **Activity** to review, pause or stop a specific worker.
 
-Workers use separate local Codex sessions and included allowance. Tasks sharing or nesting folders take turns. Existing queue concurrency, permission and usage rules also apply. The total token budget is divided across workers and both lead turns. Reported tokens can arrive late and usage can exceed a limit before a stop takes effect. Missing usage holds work for review. Team execution is unsuitable for concurrent edits to shared external resources.
+Workers use separate local Codex sessions and included allowance. Tasks sharing or nesting folders take turns. Existing queue concurrency, permission and usage rules also apply. When set, the total token budget is divided across workers and both lead turns. Reported tokens can arrive late and usage can exceed a limit before a stop takes effect. Missing usage under a token cap holds work for review. Team execution is unsuitable for concurrent edits to shared external resources.
 
 ## Alerts, troubleshooting and updates
 

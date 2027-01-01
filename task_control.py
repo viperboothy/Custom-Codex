@@ -283,6 +283,12 @@ def operate(ws, job, data):
             if not job.get("nextSettings"):
                 job.pop("nextSettings", None)
                 job.pop("pendingRule", None)
+            if (job.get("boardTask") and "limitTokens" in changes
+                    and changes["limitTokens"] != job.get("limitTokens", 0)):
+                if changes["limitTokens"]:
+                    job["roleTokenLimit"] = changes["limitTokens"]
+                else:
+                    job.pop("roleTokenLimit", None)
             job.update(changes)
             note = "Task limits saved. " + (task_limits.summary(job) or "All task limits are off.")
     elif op == "configure":

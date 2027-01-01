@@ -137,6 +137,7 @@ class SoftwareUpdates(TaskDialog):
         self.actions.insertWidget(0,self.update_btn)
         self.search.textChanged.connect(self.filter)
         self.apps.currentItemChanged.connect(self.select)
+        self.item_menu(self.apps, self.update_btn, self.check_btn, self.history)
         if not self.manager.path:
             self.report.setText((name+" is unavailable. Install it through your operating system to use this page.")
                                 if name else "No manager available.")

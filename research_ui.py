@@ -322,6 +322,7 @@ class Reports(TaskDialog):
         self.md = button("Markdown…", lambda: self.export("md"), "compact")
         self.pdf_btn = button("PDF…", lambda: self.export("pdf"), "compact")
         self.draft = button("Draft task…", self.prepare, "primary")
+        self.item_menu(self.items, self.editor, self.add, self.draft, self.remove_btn)
         for i, control in enumerate((label("Export report", "muted"), self.md, self.pdf_btn)):
             self.actions.insertWidget(i, control)
         self.actions.insertWidget(self.actions.count() - 1, self.draft)

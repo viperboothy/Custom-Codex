@@ -233,6 +233,7 @@ class NotificationCentre(Dialog):
         self.body.addWidget(self.info)
         self.read = button("Mark all read", self.mark_read, "compact")
         self.open_btn = button("Open", self.open_item, "primary")
+        self.item_menu(self.entries, self.open_btn, self.read)
         self.actions.insertWidget(0, self.read)
         self.actions.insertWidget(1, self.open_btn)
         self.entries.currentItemChanged.connect(self.selected)

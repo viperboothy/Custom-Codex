@@ -474,6 +474,8 @@ class ChatPage(QWidget):
         from context_ui import MentionCompletion
         self.completion = MentionCompletion(self)
         self.chats.installEventFilter(self)
+        self.chat_view = self.chats.viewport()
+        self.chat_view.installEventFilter(self)
         self.prompt.textChanged.connect(self.enable_send)
         self.prompt.textChanged.connect(self.draft_changed)
         right.addWidget(self.prompt)
@@ -846,6 +848,17 @@ class ChatPage(QWidget):
         self.select(project="", origin=snapshot)
 
     def eventFilter(self, target, event):
+        if (event.type() in
+                (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease) and target is self.chat_view
+                and event.button() == Qt.MouseButton.RightButton):
+            # Selecting a row opens it. Wait for an explicit menu choice instead.
+            return True
+        if (target is self.chats and event.type() == QEvent.Type.KeyPress and (
+                (event.key() == Qt.Key.Key_F10 and event.modifiers() == Qt.KeyboardModifier.ShiftModifier)
+                or (event.key() == Qt.Key.Key_Menu and not event.modifiers()))):
+            rect = self.chats.visualRect(self.chats.currentIndex())
+            self.chat_menu(rect.center() if rect.isValid() else self.chats.viewport().rect().bottomLeft())
+            return True
         if target is self.content and event.type() == QEvent.Type.Resize:
             self.fit_header()
         if target is self.chats and event.type() == QEvent.Type.KeyPress and not event.modifiers():
@@ -1193,18 +1206,33 @@ class ChatPage(QWidget):
         self.chat_options(thread, self.organize.mapToGlobal(self.organize.rect().bottomLeft()))
 
     def chat_menu(self, pos):
+        from context_menus import Menu
+        from PySide6.QtCore import QPersistentModelIndex
+        point = self.chats.viewport().mapToGlobal(pos)
         item = self.chats.itemAt(pos)
-        if item and item.data(USER):
-            if item.data(USER) in self.draft_rows:
-                key = self.draft_rows[item.data(USER)]
+        ident = item.data(USER) if item else None
+        if ident and ident not in self.draft_rows and ident not in self.other_chats:
+            self.chat_options(ident, point)
+            return
+        pin = QPersistentModelIndex(self.chats.indexAt(pos))
+        profile = self.profile
+        menu = Menu(self, lambda: profile == self.profile and (not item or pin.isValid()))
+        if item and (group := item.data(PROJECT_GROUP)):
+            expand = group not in self.expanded_groups
+            menu.entry("Expand group" if expand else "Collapse group", lambda: self.toggle_group(item, expand))
+        elif ident in self.draft_rows:
+            def open_draft():
+                key = self.draft_rows[ident]
                 self.pick_thread(item, None)
                 if key == self.last_draft:
                     self.prompt.setFocus()
-                return
-            if item.data(USER) in self.other_chats:
-                self.open_other_chat(item.data(USER))
-                return
-            self.chat_options(item.data(USER), self.chats.viewport().mapToGlobal(pos))
+            menu.entry("Open draft", open_draft)
+        elif ident in self.other_chats:
+            menu.entry("Open chat…", lambda: self.open_other_chat(ident))
+        menu.link(self.new, "New chat")
+        menu.entry("Search chats", self.search.setFocus)
+        menu.link(self.toggle_list)
+        menu.open_at(point)
 
     def update_metadata(self, thread, **values):
         try:
@@ -1234,32 +1262,39 @@ class ChatPage(QWidget):
         if not current:
             return
         item = meta(self.ws.settings, self.profile, thread)
-        menu = QMenu(self)
-        menu.addAction("Open chat", lambda: self.select(thread=thread))
+        from context_menus import Menu
+        profile = self.profile
+        menu = Menu(self, lambda: self.profile == profile and any(row["id"] == thread for row in self.rows))
+        menu.entry("Open chat", lambda: self.select(thread=thread))
         queued = self.queue_task(current)
         if queued:
-            menu.addAction("Open in queue", lambda: self.queue_chat(current))
+            menu.entry("Open in queue", lambda: self.queue_chat(current))
         if not queued or queued["state"] in ("Done", "Failed"):
-            task = menu.addAction("Queue a task…", lambda: self.queue_chat(current, new=True))
+            task = menu.entry("Queue a task…", lambda: self.queue_chat(current, new=True))
             task.setEnabled(bool(current.get("cwd") and not current.get("archived") and
                                  not (self.ws.chat.busy and self.ws.chat.thread == thread)))
-        menu.addAction("Rename or organize…", lambda: self.home.dialog(ChatLabel, current))
-        menu.addAction("Unpin" if item.get("pinned") else "Pin",
+        menu.entry("Rename or organize…", lambda: self.home.dialog(ChatLabel, current))
+        menu.entry("Unpin" if item.get("pinned") else "Pin",
                        lambda: self.update_metadata(thread, pinned=not item.get("pinned")))
-        menu.addAction("Restore to inbox" if item.get("archived") else "Archive in Custom Codex",
+        menu.entry("Restore to inbox" if item.get("archived") else "Archive in Custom Codex",
                        lambda: self.update_metadata(thread, archived=not item.get("archived")))
-        export = menu.addAction("Export conversation…", lambda: export_chat(self.home))
-        export.setEnabled(thread == self.ws.chat.thread and not self.ws.chat.busy and not self.ws.chat.loading)
+        def can_export():
+            return thread == self.ws.chat.thread and not self.ws.chat.busy and not self.ws.chat.loading
+        menu.entry("Export conversation…", lambda: export_chat(self.home) if can_export() else None, can_export())
         menu.addSeparator()
-        project_menu = menu.addMenu("Assign project")
+        project_menu = menu.section("Assign project")
         if not current.get("project"):
             project_menu.addAction("General chat").setEnabled(False)
         for pid, project in sorted(self.project_rows.items(), key=lambda item: item[1]["name"].casefold()):
-            action = project_menu.addAction(project["name"].replace("&", "&&"))
-            action.triggered.connect(lambda checked=False, p=pid: self.assign_thread_project(thread, p))
+            project_menu.entry(project["name"].replace("&", "&&"), lambda p=pid: self.assign_thread_project(thread, p))
         if current.get("project"):
             menu.addSeparator()
-            menu.addAction("Unlink from project", lambda: self.assign_thread_project(thread, ""))
+            menu.entry("Unlink from project", lambda: self.assign_thread_project(thread, ""))
+        menu.copy("Copy chat title", current.get("title"))
+        if thread == self.ws.chat.thread and self.delete_btn.isEnabled():
+            menu.addSeparator()
+            menu.entry("Delete chat…", lambda: self.home.delete_chat(current)
+                       if self.delete_btn.isEnabled() and thread == self.ws.chat.thread else None)
         menu.exec(pos)
         menu.deleteLater()
 

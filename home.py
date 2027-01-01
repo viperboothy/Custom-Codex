@@ -255,6 +255,8 @@ class Home(QWidget):
         content.addLayout(row((self.status, 1), self.recovery_button, self.questions, self.tools,
                               self.notifications, self.monitor_btn, self.approval_btn, self.time))
         self.apply_density()
+        import context_menus
+        context_menus.bind(self, lambda menu, target: context_menus.page_menu(self, menu, target))
         self.go(0)
         self.refresh()
         for key, target in (("Ctrl+1", lambda: self.go(0)), ("Ctrl+2", lambda: self.go(1)),

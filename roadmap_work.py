@@ -32,6 +32,21 @@ def _tokens(value=0):
     return control
 
 
+def no_limit_option(tokens, *, checked=False, locked=False):
+    option = tick("No limit", checked)
+    option.setAccessibleName("No limit on combined Codex tokens")
+    option.setEnabled(not locked)
+    option.setToolTip("The original task limit stays in place." if locked else
+                      "Remove only the combined token cap. Your Codex allowance, reserve and daily limits still apply.")
+    def toggle(value):
+        tokens.setEnabled(not value)
+        tokens.setVisible(not value)
+    option.toggled.connect(toggle)
+    if checked:
+        toggle(True)
+    return option
+
+
 def _models(home, project):
     return [("", "Codex default")] + [(name, m.get("name", name))
         for name, m in home.state["catalog"][project["profile"]].get("models", {}).items()]
@@ -74,6 +89,7 @@ class QueueItems(Dialog):
         self.start_btn = button("Start selected", self.start_now, "compact")
         self.actions.addWidget(self.start_btn)
         self.items.currentRowChanged.connect(self.show_item)
+        self.item_menu(self.items, self.save_btn, self.start_btn)
         self.items.itemChanged.connect(self.update_count)
         self.tokens.valueChanged.connect(self.update_count)
         self.folder.currentIndexChanged.connect(self.update_count)
@@ -149,11 +165,12 @@ class QueueReview(Dialog):
         overview.addLayout(row((self.folder, 3), (self.model, 2)))
         self.tokens = _tokens()
         self.tokens.setSpecialValueText("No task cap")
+        self.no_limit = no_limit_option(self.tokens)
         self.parallel = spin("Maximum concurrent agents", 1, self.count,
                              min(self.count, home.state["settings"]["maxRunning"]))
         self.parallel_label = label("Concurrent agents", "subhead")
-        overview.addLayout(row(label("Combined tokens", "subhead"), self.tokens, 1,
-                               self.parallel_label, self.parallel))
+        overview.addLayout(row(label("Combined Codex tokens", "subhead"), 1, self.no_limit, self.tokens))
+        overview.addLayout(row(self.parallel_label, 1, self.parallel))
         self.share = hint("")
         overview.addWidget(self.share)
         self.test = line("Optional test after each step, e.g. python3 -m unittest")
@@ -189,6 +206,7 @@ class QueueReview(Dialog):
         self.hint("Codex-only folders. Desktop tools and paid fallback are off. Existing queue, permission "
                   "and allowance rules still apply. With Auto off, choose Run once for each task.")
         self.team.toggled.connect(self.update_fields)
+        self.no_limit.toggled.connect(self.update_fields)
         self.tokens.valueChanged.connect(self.update_fields)
         self.auto.toggled.connect(self.update_fields)
         self.update_fields()
@@ -196,6 +214,10 @@ class QueueReview(Dialog):
     def update_fields(self, *_):
         team = self.team.isChecked()
         self.tabs.setTabVisible(1, team)
+        self.no_limit.setVisible(team)
+        unlimited = team and self.no_limit.isChecked()
+        self.tokens.setEnabled(not unlimited)
+        self.tokens.setVisible(not unlimited)
         self.parallel.setVisible(team)
         self.parallel_label.setVisible(team)
         self.folder_label.setText("Lead folder" if team else "Working folder")
@@ -206,19 +228,25 @@ class QueueReview(Dialog):
         count = self.count + 2 * team
         tokens = self.tokens.value()
         self.tokens.setSpecialValueText("Set a limit" if team else "No task cap")
-        if tokens or team:
+        if unlimited:
+            text = f"No limit on combined tokens across {count} tasks. Your daily limits and reserve still apply."
+        elif team and tokens < count:
+            text = f"Enter at least {count} tokens or choose No limit. Include both lead turns."
+        elif tokens:
             text = f"{tokens // count:,} tokens per task across {count} tasks. Readings can arrive late."
         else:
             text = "No extra task limit. The queue's daily limits and personal reserve still apply."
         self.share.setText(text)
-        self.save_btn.setEnabled(bool(self.folder.currentData()) and (not team and not tokens or tokens >= count))
+        self.save_btn.setEnabled(bool(self.folder.currentData()) and (unlimited or not team and not tokens or tokens >= count))
         self.save_btn.setText(f"Queue {count} " + ("task" if count == 1 else "tasks") +
                               (" · Auto" if self.auto.isChecked() else " · Manual"))
 
     def apply(self):
+        unlimited = self.team.isChecked() and self.no_limit.isChecked()
         self.ids = roadmap.make_batch(
             self.home.ws, self.project["key"], self.item, folder=self.folder.currentData(),
-            team=self.team.isChecked(), automatic=self.auto.isChecked(), budget=self.tokens.value(),
+            team=self.team.isChecked(), automatic=self.auto.isChecked(),
+            budget=0 if unlimited else self.tokens.value(), no_limit=unlimited,
             parallel=self.parallel.value(), test=self.test.text(), model=self.model.currentData(),
             roles=[dict(role=name.text(), folder=folder.currentData(), model=model.currentData())
                    for name, folder, model in self.workers])
@@ -273,15 +301,41 @@ class Checkpoint(Dialog):
 
 class MoreTokens(Dialog):
     def __init__(self, parent):
-        super().__init__(parent, "Raise the combined limit", 440)
+        super().__init__(parent, "Combined Codex tokens", 460)
         self.owner = parent
-        self.tokens = self.field("Combined token limit", _tokens(parent.item["budget"]))
-        self.hint("The new total includes all usage to date. Completed tasks stay finished. Individually "
-                  "reduced caps stay in place. Only eligible automatic work can resume.")
+        self.item = item = parent.item
+        self.tokens = _tokens(item["budget"])
+        self.tokens.setSpecialValueText("Set a limit")
+        if item.get("sourceCap"):
+            self.tokens.setMaximum(item["sourceCap"])
+        locked = item.get("split") and item.get("sourceCap") != 0
+        self.no_limit = no_limit_option(self.tokens, checked=item.get("noLimit",False), locked=bool(locked))
+        self.body.addLayout(row(label("Token limit", "subhead"), 1, self.no_limit, self.tokens))
+        self.no_limit.setVisible(item["team"])
+        if locked and "sourceCap" not in item:
+            self.hint("This team was saved before original task limits were recorded. Keep a combined limit.")
+        elif locked:
+            self.hint("You can raise the total up to the original task limit. That limit stays in place.")
+        elif item["team"]:
+            self.hint("Choose a higher total or select No limit. To set a cap again, clear No limit and enter a total.")
+        else:
+            self.hint("Choose a higher total for this batch.")
+        self.hint("The new total includes usage so far. Individual limits, daily limits and your reserve "
+                  "still apply. Eligible automatic work can resume.")
+        self.no_limit.toggled.connect(self.review)
+        self.tokens.valueChanged.connect(self.review)
+        self.review()
+
+    def review(self, *_):
+        old = self.item["budget"]
+        count = len(self.item["work"])
+        self.save_btn.setEnabled(bool(old) if self.no_limit.isChecked() else
+                                 self.tokens.value() // count > old // count)
 
     def apply(self):
         d = self.owner
-        roadmap.raise_budget(d.home.ws, d.key, d.item, self.tokens.value())
+        unlimited = self.no_limit.isChecked()
+        roadmap.raise_budget(d.home.ws, d.key, self.item, 0 if unlimited else self.tokens.value(), no_limit=unlimited)
 
 
 class Work(Dialog):
@@ -311,6 +365,7 @@ class Work(Dialog):
         self.actions.insertWidget(0, self.end)
         self.actions.insertWidget(1, self.more)
         self.list.currentRowChanged.connect(self.show_detail)
+        self.item_menu(self.list, self.action, self.queue, self.respond, self.limit, self.more, self.end)
         self.refresh()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
@@ -334,9 +389,12 @@ class Work(Dialog):
         cap = f' / {current["budget"]:,}' if current["budget"] else ""
         note = "recorded tokens"
         if any(j.get("missingTokens") for j in self.batch):
-            note = "tokens · Missing readings. Accepted results reserve the full task share."
+            note = ("tokens · Missing readings. Accepted results reserve the full task share." if current["budget"]
+                    else "tokens · Some readings are missing")
         text = f"{done} of {len(current['work'])} tasks returned  ·  {amount:,}{cap} {note}"
         if current["team"]:
+            if current.get("noLimit"):
+                text += "  ·  No limit on combined tokens"
             text += f'  ·  Up to {min(current["parallel"], state["settings"]["maxRunning"])} simultaneous agents'
         if not state["settings"]["enabled"]:
             text += "  ·  Queue paused"
@@ -345,7 +403,12 @@ class Work(Dialog):
         self.summary.setText(text)
         active = current["status"] == "Queued"
         self.end.setVisible(active)
-        self.more.setVisible(active and bool(current["budget"]))
+        self.more.setText("Team limit…" if current["team"] else "Raise limit…")
+        self.more.setVisible(active and bool(current["budget"] or current.get("noLimit")))
+        locked = any(j["state"] == "Running" or j.get("ownerHold") for j in self.batch)
+        self.more.setEnabled(not locked)
+        self.more.setToolTip("Wait for active work to finish and release manual locks." if locked else
+                             "Review the combined Codex token limit")
         self.list.blockSignals(True)
         if self.list.count() != len(self.batch):
             self.list.clear()

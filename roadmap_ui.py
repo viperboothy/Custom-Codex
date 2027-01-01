@@ -326,6 +326,8 @@ class Board(Dialog):
         for i, widget in enumerate((self.importer, self.exporter, self.notes)):
             self.actions.insertWidget(i, widget)
         self.list.currentItemChanged.connect(self.select)
+        self.item_menu(self.list, self.primary, self.review, self.open_chat, self.implemented,
+                       self.edit, self.select_approved, self.remove)
         self.search.textChanged.connect(self.populate)
         self.filter.currentIndexChanged.connect(self.populate)
         self.milestone.currentIndexChanged.connect(self.populate)

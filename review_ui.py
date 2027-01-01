@@ -112,6 +112,7 @@ class Completion(TaskDialog):
         self.actions.insertWidget(0,self.build)
         self.actions.insertWidget(1,self.continue_btn)
         self.items.itemChanged.connect(self.enable)
+        self.item_menu(self.items, self.continue_btn, self.run, self.build, self.rescan, noun="step")
         self.command.textChanged.connect(self.enable)
         self.verify()
 

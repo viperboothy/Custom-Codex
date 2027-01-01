@@ -333,7 +333,7 @@ class QueueTable(Table):
     def mousePressEvent(self, event):
         index = self.indexAt(event.position().toPoint())
         self._range = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
-        self._block_click = bool(index.row() in self.records.headings and
+        self._block_click = bool(event.button() == Qt.MouseButton.LeftButton and index.row() in self.records.headings and
                                  block_button(self.visualRect(index)).contains(event.position().toPoint()))
         if (event.button() == Qt.MouseButton.LeftButton and self.records.record_at(index.row())
                 and not self.records.selecting and

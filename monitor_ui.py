@@ -90,6 +90,8 @@ class Monitor(Dialog):
         self.attention.itemClicked.connect(self.jump)
         right.addWidget(self.attention,1)
         self.approvals=button("Review requests",self.review,"compact")
+        import context_menus
+        context_menus.bind(self.attention, self.issue_menu)
         right.addWidget(self.approvals)
         rail.addLayout(right,2)
         self.cost=label("","muted",wrap=True)
@@ -145,6 +147,13 @@ class Monitor(Dialog):
     def changed(self,*_):
         self.selected=self.jobs.currentData() or ""
         self.refresh()
+
+    def issue_menu(self, menu, index):
+        key = index.data(Qt.ItemDataRole.UserRole)
+        if key:
+            menu.entry("Show in monitor", lambda: self.jobs.select(key))
+            menu.copy("Copy issue", index.data())
+        menu.link(self.approvals)
 
     def jump(self,item):
         key=item.data(Qt.ItemDataRole.UserRole)

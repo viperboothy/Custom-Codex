@@ -226,6 +226,36 @@ class Dashboard(QWidget):
         detail.addWidget(self.switch)
         self.switch.hide()
         self.side_stack.setCurrentIndex(1)
+        import context_menus
+        context_menus.bind(self.table, self.project_menu)
+        context_menus.bind(self.work, self.work_menu)
+
+    def project_menu(self, menu, index):
+        project = self.table.current()
+        if not project or not self.selection or self.selection["key"] != project["key"]:
+            return
+        key = project["key"]
+        menu.current = lambda: bool(self.selection and self.selection["key"] == key and self.isVisible())
+        menu.buttons(self.overview, self.queue_tasks, self.roadmap)
+        menu.addSeparator()
+        menu.buttons(self.new_here, self.new_chat, self.switch)
+        menu.addSeparator()
+        menu.buttons(self.verify, self.builds)
+        tools = menu.section("Project tools")
+        tools.buttons(self.edit, self.memory, self.folder_rules, self.health, self.preview)
+        tools.addSeparator()
+        tools.copy("Copy project name", project["name"])
+        paths = project["folders"]
+        tools.copy("Copy folder path" if len(paths) == 1 else "Copy folder paths", "\n".join(paths))
+        menu.addSeparator()
+        menu.buttons(self.visibility, self.delete_project)
+
+    def work_menu(self, menu, index):
+        import context_menus
+        if self.work.currentItem().toolTip():
+            menu.entry("View work item…", lambda: self.open_step(self.work.currentItem()))
+        menu.link(self.edit)
+        context_menus.list_menu(self.work, menu, index, noun="step")
 
     def refresh(self, state):
         jobs = state["jobs"]

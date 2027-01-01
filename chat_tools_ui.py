@@ -117,6 +117,7 @@ class FileReview(Dialog):
         self.body.addWidget(self.image)
         self.actions.insertWidget(0, button("Add files…", self.add, "compact"))
         self.remove = button("Remove", self.discard, "remove")
+        self.item_menu(self.items, self.remove)
         self.actions.insertWidget(1, self.remove)
         self.fill()
         self.resize(570, 495)

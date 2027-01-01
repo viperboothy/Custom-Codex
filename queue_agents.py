@@ -2,7 +2,7 @@
 from PySide6.QtWidgets import QTabWidget
 import queue_policy
 import roadmap
-from roadmap_work import fit, short_label, _tokens
+from roadmap_work import fit, short_label, _tokens, no_limit_option
 from task_panel import page, tick, spin, hint
 from ui_parts import Combo, Dialog, label, line, panel, row, text_area
 
@@ -79,8 +79,9 @@ class SplitTask(Dialog):
         self.tokens.setSpecialValueText("Set a limit")
         if job.get("limitTokens"):
             self.tokens.setMaximum(job["limitTokens"])
+        self.no_limit = no_limit_option(self.tokens, locked=bool(job.get("limitTokens")))
         setup.addLayout(row(label("Workers","subhead"),self.number,1,label("Concurrent","subhead"),self.parallel))
-        setup.addLayout(row(label("Combined Codex tokens","subhead"),1,self.tokens))
+        setup.addLayout(row(label("Combined Codex tokens","subhead"),1,self.no_limit,self.tokens))
         self.summary = hint("")
         setup.addWidget(self.summary)
         setup.addWidget(label("Team scope" if support else "Original request","subhead"))
@@ -120,6 +121,7 @@ class SplitTask(Dialog):
         self.number.valueChanged.connect(self.update_review)
         self.parallel.valueChanged.connect(self.update_review)
         self.tokens.valueChanged.connect(self.update_review)
+        self.no_limit.toggled.connect(self.update_review)
         self.auto.toggled.connect(self.update_review)
         self.project.currentIndexChanged.connect(self.populate)
         self.populate()
@@ -139,8 +141,17 @@ class SplitTask(Dialog):
             card.setVisible(i<count)
         limit = self.home.state["settings"]["maxRunning"]
         per = self.tokens.value()//(count+2)
+        unlimited = self.no_limit.isChecked()
+        if unlimited:
+            share = f"No limit on combined tokens across {count+2} turns. Daily limits and your reserve still apply."
+        elif per:
+            share = f"{per:,} tokens each across {count+2} turns, including both lead turns."
+        else:
+            share = f"The team needs {count+2} turns, including both lead turns."
+        if self.job.get("limitTokens"):
+            share += " The original task cap applies."
         edit = sum(w.isChecked() for *_,w in self.workers[:count])
-        self.summary.setText(f"{per:,} tokens each across {count+2} turns, including both lead turns. "
+        self.summary.setText(share + " " +
             f"Up to {min(self.parallel.value(),limit)} workers at once with Queue → Max running set to {limit}. "
             + (f"{edit} workers can edit files." if edit else
                "All workers are read-only. Choose Allow edits on Assignments for development."))
@@ -148,8 +159,9 @@ class SplitTask(Dialog):
         if not why and (not self.project.currentData() or
                         roadmap.assisting(self.job) and self.project.currentData() != self.job.get("queueProject")):
             why = "Choose Assign project… first and add the working folder to a project in this profile."
-        if not why and not per:
-            why = "Set a combined token limit in Team and budget. It is shared across the lead, workers and report."
+        if not why and not per and not unlimited:
+            why = f"Set a combined token limit of at least {count+2} in Team and budget"
+            why += " or choose No limit." if self.no_limit.isEnabled() else ". The original cap applies."
         if not why and not all(n.text().strip() and w.text().strip() for _,n,w,_,_ in self.workers[:count]):
             why = "Give every worker a name and a duty in Assignments."
         if not why and any(len({fields[i].text().strip().casefold() for fields in self.workers[:count]}) < count
@@ -164,7 +176,9 @@ class SplitTask(Dialog):
         roles = [dict(role=name.text(),work=task.text(),folder=folder.currentData(),readOnly=not edit.isChecked(),
                       model=self.job.get("selectedModel",""))
                  for _,name,task,folder,edit in self.workers[:self.number.value()]]
+        unlimited = self.no_limit.isChecked()
         self.ids.extend(roadmap.split_task(self.home.ws,self.project.currentData(),self.job["id"],self.expected,
-                                          roles,self.parallel.value(),self.tokens.value(),self.auto.isChecked()))
+                                          roles,self.parallel.value(),0 if unlimited else self.tokens.value(),
+                                          self.auto.isChecked(),no_limit=unlimited))
         self.home.note("Team created. " + ("" if self.auto.isChecked() else "Select Run once on the lead. ") +
                        "Choose Review team to approve its plan.")

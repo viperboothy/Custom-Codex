@@ -466,6 +466,7 @@ class Health(TaskDialog):
         self.diff.setMinimumHeight(85)
         body.addLayout(row((self.files, 2), (self.diff, 3)), 1)
         self.undo = button("Restore selected…", self.restore, "danger")
+        self.item_menu(self.files, self.compare, self.undo, noun="file")
         self.undo.setEnabled(False)
         body.addLayout(row(button("Select changes", self.choose_changes, "link"), 1, self.undo))
         body.addWidget(

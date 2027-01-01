@@ -7,6 +7,8 @@ from unittest.mock import patch
 import queue_policy
 import recovery
 import roadmap
+import task_control
+import task_limits
 import test_roadmap
 import test_project_setup
 from models import turn_params
@@ -45,6 +47,98 @@ class SplitTests(unittest.TestCase):
         self.assertFalse(self.ws.runs)
         self.assertEqual(recovery.read_queue(self.ws.file.read_bytes())["jobs"], self.ws.jobs)
         with self.assertRaises(ValueError): self.split()
+
+    def test_unlimited_requires_explicit_choice_and_cannot_replace_existing_cap(self):
+        for change in (dict(budget=0), dict(budget=0,no_limit=True), dict(budget=500,no_limit=True)):
+            with self.assertRaises(ValueError):
+                self.split(**change)
+        self.split()
+        item = next(iter(self.case.rows.values()))
+        for limit, unlimited in ((0,True), (4500,False)):
+            with self.assertRaises(ValueError):
+                roadmap.raise_budget(self.ws,self.key,item,limit,no_limit=unlimited)
+        self.assertEqual(item["budget"],3600)
+
+    def test_unlimited_staged_team_keeps_daily_limit_reserve_and_approval(self):
+        original = self.staged_checklist()
+        ws = self.ws
+        ws.settings.update(dailyTokens=1000, reserve=15)
+        for limit,unlimited in ((0,False), (False,True), (0,1), (0,None), (100,True), (2,False)):
+            with self.assertRaises(ValueError):
+                self.split(budget=limit,no_limit=unlimited)
+        self.split(budget=0,no_limit=True,automatic=True)
+        item=next(iter(self.case.rows.values()))
+        self.assertTrue(item["noLimit"])
+        self.assertEqual(item["budget"],0)
+        self.assertEqual((ws.settings["dailyTokens"],ws.settings["reserve"]), (1000,15))
+        for role in ws.jobs[:4]:
+            self.assertEqual(role["limitTokens"],0)
+            self.assertEqual((role["payment"],role["pc"],role["approvalPolicy"]["mode"]),("legacy",False,"ask"))
+        self.assertEqual(recovery.read_queue(ws.file.read_bytes())["jobs"],ws.jobs)
+        saved=deepcopy(item)
+        for value in (None,1,False,"yes"):
+            item["noLimit"]=value
+            with self.assertRaises(ValueError):
+                roadmap.validate(ws.settings,ws.jobs)
+            self.assertTrue(roadmap.hold(ws,ws.jobs[0]))
+        item.update(saved)
+        ws.schedule("Local")
+        self.case.complete(ws.active,tokens=1400)
+        self.assertEqual(ws.jobs[0].get("boardPending"),"Delegation")
+        roadmap.confirm_step(ws,self.key,self.case.rows[item["id"]],ws.jobs[0]["id"],1,"Review",["One","Two"])
+        ws.schedule("Local")
+        self.assertFalse(ws.runs)
+        self.assertEqual(ws.jobs[-1],dict(original,reviewTeam=item["id"]))
+
+    def test_idle_team_limit_can_be_removed_and_restored_without_losing_reduced_shares(self):
+        self.job.pop("limitTokens")
+        self.expected=queue_policy.selection_token(self.job,self.ws.settings)
+        self.split()
+        ident=next(iter(self.case.rows))
+        item=self.case.rows[ident]
+        self.ws.jobs[2]["limitTokens"]=50
+        with patch.object(self.ws,"save",side_effect=OSError("Full")), self.assertRaises(OSError):
+            roadmap.raise_budget(self.ws,self.key,item,0,no_limit=True)
+        self.assertEqual(self.case.rows[ident]["budget"],3600)
+        self.assertEqual([j["limitTokens"] for j in self.ws.jobs],[900,900,50,900])
+        roadmap.raise_budget(self.ws,self.key,item,0,no_limit=True)
+        self.assertEqual([j["limitTokens"] for j in self.ws.jobs],[0,0,50,0])
+        self.assertTrue(self.case.rows[ident]["noLimit"])
+        with self.assertRaises(ValueError):
+            roadmap.raise_budget(self.ws,self.key,item,4000)
+        roadmap.raise_budget(self.ws,self.key,self.case.rows[ident],4000)
+        self.assertEqual([j["limitTokens"] for j in self.ws.jobs],[1000,1000,50,1000])
+        self.assertFalse(self.case.rows[ident].get("noLimit"))
+        roadmap.validate(self.ws.settings,self.ws.jobs)
+
+    def test_small_team_share_cannot_erase_an_explicit_role_cap(self):
+        self.job.pop("limitTokens")
+        self.expected = queue_policy.selection_token(self.job, self.ws.settings)
+        self.split(budget=0, no_limit=True)
+        ident = next(iter(self.case.rows))
+        def change_team(amount):
+            roadmap.raise_budget(self.ws, self.key, self.case.rows[ident], amount, no_limit=not amount)
+        def change_role(amount):
+            role = self.ws.jobs[1]
+            self.ws.change(dict(op="task_limits", id=role["id"], expected=task_control.revision(role),
+                                limitTokens=amount))
+        change_role(125)
+        change_team(400)
+        self.assertEqual(self.ws.jobs[1]["limitTokens"], 100)
+        saved = recovery.read_queue(self.ws.file.read_bytes())["jobs"][1]
+        change_team(0)
+        self.assertEqual(self.ws.jobs[1]["limitTokens"], 125)
+        change_role(75)
+        task_limits.recover_usage(saved, self.ws.jobs[1])
+        self.assertEqual((saved["limitTokens"], saved["roleTokenLimit"]), (75,75))
+        change_team(300)
+        change_team(0)
+        self.assertEqual(self.ws.jobs[1]["limitTokens"], 75)
+        change_role(0)
+        change_team(400)
+        change_team(0)
+        self.assertEqual(self.ws.jobs[1]["limitTokens"], 0)
+        self.assertNotIn("roleTokenLimit", self.ws.jobs[1])
 
     def test_safe_parallel_readers_in_one_folder_and_one_combined_answer(self):
         ws = self.ws
@@ -248,6 +342,38 @@ class TeamDialog(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         test_project_setup.ProjectWidgets.setUpClass()
+
+    def test_split_no_limit_is_visible_opt_in_and_remembers_amount(self):
+        from queue_agents import SplitTask
+        x=test_project_setup.ProjectWidgets()
+        self.addCleanup(x.doCleanups)
+        x.setUp()
+        x.ws.change(dict(op="add",folder=x.folder,queueProject=x.dashboard.selection["key"],
+                         auto=False,pc=False,title="Review",prompt="Inspect settings."))
+        x.home.go(1)
+        x.home.refresh()
+        job=x.home.queue.selected
+        capped=SplitTask(x.home,dict(job,limitTokens=10000))
+        self.addCleanup(capped.close)
+        self.assertFalse(capped.no_limit.isEnabled())
+        box=SplitTask(x.home,job)
+        self.addCleanup(box.close)
+        box.show()
+        x.pump()
+        self.assertTrue(box.no_limit.visibleRegion().contains(box.no_limit.rect().center()))
+        self.assertFalse(box.no_limit.isChecked() or box.save_btn.isEnabled())
+        box.tokens.setValue(25000)
+        box.no_limit.click()
+        self.assertFalse(box.tokens.isEnabled())
+        self.assertIn("reserve", box.summary.text().lower())
+        box.no_limit.click()
+        self.assertTrue(box.tokens.isEnabled())
+        self.assertEqual(box.tokens.value(),25000)
+        box.no_limit.click()
+        box.save_btn.click()
+        self.assertTrue(all(j["limitTokens"]==0 for j in x.ws.jobs))
+        self.assertEqual(len(x.ws.jobs),4,box.error.text())
+        self.assertFalse(x.ws.active)
 
     def test_split_through_dialog(self):
         from queue_agents import SplitTask

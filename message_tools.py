@@ -249,8 +249,11 @@ class Bookmarks(Dialog):
         self.preview = text_area("Right-click a message and select Bookmark", read=True)
         self.body.addWidget(self.preview)
         self.list.currentRowChanged.connect(self.display)
-        for name, action in (("Open chat", self.open_chat), ("Copy", self.copy), ("Remove", self.remove)):
-            self.actions.insertWidget(self.actions.count()-1, button(name, action, "compact"))
+        controls = [button("Open chat", self.open_chat, "compact"), button("Copy message", self.copy, "compact"),
+                    button("Remove", self.remove, "compact")]
+        for control in controls:
+            self.actions.insertWidget(self.actions.count()-1, control)
+        self.item_menu(self.list, *controls)
         self.reload()
 
     def reload(self):
@@ -307,6 +310,10 @@ def message_menu(page, point):
     pos = page.log.cursorForPosition(point).position()
     role, text = message_at(page, pos)
     if not text:
+        from context_menus import Menu, page_menu
+        menu = Menu(page)
+        page_menu(home, menu, page.log)
+        menu.open_at(page.log.viewport().mapToGlobal(point))
         return
     menu = QMenu(page)
     def quote():

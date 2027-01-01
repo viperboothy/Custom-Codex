@@ -140,6 +140,7 @@ class ApiModels(Dialog):
         self.search.textChanged.connect(self.filter)
         self.list.currentItemChanged.connect(lambda item, _: self.save_btn.setEnabled(item is not None))
         self.list.itemDoubleClicked.connect(lambda _: self.save())
+        self.item_menu(self.list, self.save_btn)
         try:
             parent.ws.list_api_models(parent.read(parent.project), self.loaded.emit)
         except ValueError as exc:
@@ -658,6 +659,8 @@ class Preferences(Dialog):
         empty = label("No settings match your search. Try another word or clear the search.", "muted", wrap=True)
         self.pages.addWidget(empty)
         self.sections.currentRowChanged.connect(self.show_section)
+        import context_menus
+        context_menus.bind(self.sections, lambda menu, index: context_menus.settings_menu(self, menu))
         self.search.textChanged.connect(self.filter)
         self.search.returnPressed.connect(self.sections.setFocus)
         self.sections.setCurrentRow(self.pages_by_name.get(page, 0))

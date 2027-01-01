@@ -132,6 +132,33 @@ class BoardWidgets(unittest.TestCase):
         self.assertEqual(rows[first]["dependencies"], [second])
         self.assertFalse(self.ws.jobs)
 
+    def test_team_can_choose_no_limit_and_set_a_cap_in_activity(self):
+        from roadmap_work import MoreTokens
+        ident=self.save_goal()
+        q=self.show(self.ui.QueueReview(self.home,self.project,self.board.item))
+        self.assertFalse(q.no_limit.isVisible())
+        q.team.click()
+        self.assertTrue(q.no_limit.isVisible())
+        self.assertFalse(q.save_btn.isEnabled())
+        q.no_limit.click()
+        self.assertTrue(q.save_btn.isEnabled())
+        q.team.click()
+        self.assertTrue(q.tokens.isEnabled())
+        q.team.click()
+        self.assertFalse(q.tokens.isEnabled())
+        q.save_btn.click()
+        self.assertEqual(len(q.ids),4,q.error.text())
+        self.board.updated(ident)
+        work=self.show(self.ui.Work(self.board,self.board.item))
+        self.assertIn("No limit",work.summary.text())
+        self.assertTrue(work.more.isVisible())
+        limit=self.show(MoreTokens(work))
+        self.assertTrue(limit.no_limit.isChecked())
+        limit.no_limit.click()
+        limit.tokens.setValue(16000)
+        limit.save_btn.click()
+        self.assertEqual([j["limitTokens"] for j in self.ws.jobs],[4000]*4, limit.error.text())
+
     def test_queue_review_role_assignments_and_stop_control(self):
         from roadmap_work import Checkpoint
         ident = self.save_goal()

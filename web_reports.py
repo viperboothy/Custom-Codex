@@ -52,6 +52,7 @@ class Interactions(Dialog):
         self.up = button("Up", lambda: self.move(-1), "compact")
         self.down = button("Down", lambda: self.move(1), "compact")
         self.remove = button("Remove", self.delete, "remove")
+        self.item_menu(self.items, self.update, self.up, self.down, self.remove)
         self.body.addLayout(
             row(button("Add step", lambda: self.add(False)), self.update, 1, self.up, self.down, self.remove)
         )

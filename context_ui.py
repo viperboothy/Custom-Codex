@@ -327,6 +327,7 @@ class Mentions(TaskDialog):
         self.items = library_items(home.chat)
         self.visible_items = []
         self.results.currentRowChanged.connect(self.preview)
+        self.item_menu(self.results, self.save_btn)
         self.query.textChanged.connect(self.search)
         self.kind.currentIndexChanged.connect(self.search)
         self.resize(780, 485)
@@ -458,6 +459,7 @@ class Skills(TaskDialog):
         for i, control in enumerate((self.edit, self.remove, self.export)):
             self.actions.insertWidget(i, control)
         self.list.currentRowChanged.connect(self.select)
+        self.item_menu(self.list, self.edit, self.export, self.rescan, self.remove)
         self.files.currentIndexChanged.connect(self.resource)
         self.search.textChanged.connect(self.populate)
         self.records = []

@@ -33,6 +33,7 @@ class ApprovalCentre(Dialog):
         self.preview = text_area("Select a request to review its details.", read=True)
         self.inspect = button("Review request", self.review, "primary")
         self.decline = button("Deny", self.deny, "compact")
+        self.item_menu(self.pending, self.inspect)
         self.pending.currentRowChanged.connect(self.show_request)
         self.pending.itemDoubleClicked.connect(lambda _: self.review())
         body = self.section()
@@ -52,6 +53,7 @@ class ApprovalCentre(Dialog):
         self.rename = button("Rename", lambda: self.modify("rename"), "compact")
         self.toggle = button("Disable", lambda: self.modify("toggle"), "compact")
         self.forget = button("Forget", lambda: self.modify("remove"), "compact")
+        self.item_menu(self.rules, self.rename, self.toggle, self.forget)
         body.addLayout(row(button("Reset all…", self.clear_rules, "remove"), 1, self.rename, self.toggle, self.forget))
         state = home.state
         self.profile = profile = state["settings"]["profile"]

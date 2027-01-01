@@ -30,7 +30,7 @@ def values(data):
 def recover_usage(job, recent):
     """Do not replenish an allocated allowance when recovering earlier queue state."""
     if recent:
-        for field in ("limitTokens", "limitPercent"):
+        for field in ("limitTokens", "limitPercent", "roleTokenLimit"):
             if recent.get(field) and (not job.get(field) or recent[field] < job[field]):
                 job[field] = recent[field]
         if recent.get("codexTokens", 0) > job.get("codexTokens", 0):

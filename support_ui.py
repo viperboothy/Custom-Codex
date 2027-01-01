@@ -59,6 +59,7 @@ class Diagnostics(TaskDialog):
                   "No usernames, paths, chat content, project names or credentials are included.")
         self.again = button("Run again", self.run, "compact")
         self.export = button("Export JSON…", self.export_report, "compact")
+        self.item_menu(self.checks, self.again, self.export)
         for index, widget in enumerate((self.again, self.export)):
             self.actions.insertWidget(index, widget)
         if select:
