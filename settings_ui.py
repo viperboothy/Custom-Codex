@@ -601,6 +601,9 @@ class Preferences(Dialog):
             self.body.addLayout(row(button("Add to application menu", self.create_link), self.updates))
         else:
             self.body.addWidget(self.updates)
+        from software_ui import SoftwareUpdates
+        self.programs = button("Installed programs…",lambda:parent.dialog(SoftwareUpdates),"compact")
+        self.body.addWidget(self.programs)
         self.body.addWidget(separator())
         self.hint(f"Custom Codex {VERSION}  ·  Independent desktop client\nPrompts, replies and queue rules are stored locally in your OS user account.")
         self.hint(str(self.ws.file.parent))

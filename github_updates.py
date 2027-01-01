@@ -16,6 +16,7 @@ from api_usage import verified_context
 from locations import VERSION, atomic_json
 import updates
 
+DEFAULT_REPO = "viperboothy/Custom-Codex"
 CHANNELS = ("stable", "prerelease")
 REPO = re.compile(r"([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)/([A-Za-z0-9_.-]{1,100})")
 TAG = re.compile(r"v?((?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2})")

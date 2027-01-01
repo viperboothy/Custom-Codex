@@ -2,6 +2,11 @@
 import hashlib
 import signal
 
+import sys
+if sys.platform.startswith("linux"):
+    from linux_ui import system_keyboard
+    _keyboard = system_keyboard()
+
 from PySide6.QtCore import QLockFile, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -303,7 +308,7 @@ class MainWindow(QMainWindow):
             self.showMinimized()
 
     def quit_requested(self):
-        if self.ws and self.ws.deleting:
+        if self.ws and (self.ws.deleting or self.ws.maintenance):
             self.present()
             return
         if self.ws and self.ws.media:

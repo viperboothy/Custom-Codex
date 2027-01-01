@@ -15,7 +15,7 @@ _guard = threading.RLock()
 
 
 class UpdateMonitor(QObject):
-    detected = Signal(str)
+    detected = Signal(str,object,object,bool)
 
     def __init__(self, host):
         super().__init__(host)
@@ -25,12 +25,31 @@ class UpdateMonitor(QObject):
         self.timer.timeout.connect(self.check)
         self.detected.connect(self.notice)
         self.host = host
+        self.offer = None
+        self.prepared = ""
+        self.read_pending()
         if BUNDLE:
             self.timer.start()
             QTimer.singleShot(1800, self, self.check)
 
-    def notice(self, text):
+    def read_pending(self):
+        self.prepared = ""
+        try:
+            client = updater()
+            release = client.staged()
+            if release and release != client.current:
+                self.prepared = release
+        except (ValueError,OSError):
+            pass
+
+    def notice(self, text, source=None, result=None, prepared=False):
         self.running = False
+        if source and releases.settings(updater()) != source:
+            return
+        if prepared:
+            self.read_pending()
+        if result is not None:
+            self.offer = (source,result) if result.release and not prepared else None
         if text and not self.host.ending:
             if self.host.hosted:
                 self.host.hosted.note(text)
@@ -45,7 +64,7 @@ class UpdateMonitor(QObject):
             return
         self.running = True
         def worker():
-            text = ""
+            text, result, prepared = "", None, False
             try:
                 ws = self.host.ws
                 notify_only = source.mode == "github" and (
@@ -59,6 +78,7 @@ class UpdateMonitor(QObject):
                                 and not ws.media and not ws.approvals):
                             import recovery
                             recovery.prepare(ws, client, result.data, automatic=True)
+                            prepared = True
                             text = f"Version {release} is ready. Review your queue on the next launch."
                         else:
                             text = (f"GitHub lists version {release}. Open Settings → Application updates to verify it."
@@ -67,7 +87,7 @@ class UpdateMonitor(QObject):
             except (OSError, ValueError):
                 pass  # Offline or invalid sources must not disturb ongoing work.
             try:
-                self.detected.emit(text)
+                self.detected.emit(text,source,result,prepared)
             except RuntimeError:
                 pass
         daemon(worker)
@@ -78,7 +98,11 @@ class UpdateDialog(TaskDialog):
         super().__init__(home, "Application updates", 580, action="Save settings")
         self.client = updater()
         self.hint(f"Running Custom Codex {VERSION}  ·  Original download {BASE_VERSION}")
+        self.monitor = getattr(home.host,"updates",None)
+        self.installing = False
         saved = releases.settings(self.client)
+        if not self.client.prefs.exists():
+            saved = releases.Source(mode="github",repo=releases.DEFAULT_REPO)
         self.source = Combo("Update source", [("folder", "Local folder"), ("github", "GitHub Releases")],
                             saved.mode)
         self.channel = Combo("Release channel", [("stable", "Stable only"),
@@ -92,7 +116,7 @@ class UpdateDialog(TaskDialog):
         self.repository = line("owner/repository or https://github.com/owner/repository")
         self.repository.setAccessibleName("Public GitHub repository")
         self.repository.setMaxLength(256)
-        self.repository.setText(saved.repo)
+        self.repository.setText(saved.repo or releases.DEFAULT_REPO)
         self.body.addLayout(row((self.folder, 1), self.browse, (self.repository, 1)))
         self.info = self.hint("")
         self.auto = QCheckBox()
@@ -109,7 +133,13 @@ class UpdateDialog(TaskDialog):
         self.notes.hide()
         self.rollback = button("Use original version", self.revert, "remove")
         self.copies = button("Queue recovery…", self.open_recovery, "compact")
-        self.body.addLayout(row(self.check_btn, self.notes, 1, self.copies, self.rollback, gap=6))
+        self.quick = button("Update and restart…",self.install_now,"primary")
+        self.quick.hide()
+        self.restart_btn = button("Restart to update…",self.restart_now,"primary")
+        self.body.addLayout(row(self.check_btn,self.notes,1,self.quick,self.restart_btn,gap=6))
+        from software_ui import SoftwareUpdates
+        self.programs = button("Installed programs…",lambda:home.dialog(SoftwareUpdates),"compact")
+        self.body.addLayout(row(self.programs,1,self.copies,self.rollback,gap=6))
         self.rollback.setEnabled(self.client.ready.exists())
         self.change, self.release_notes = None, ""
         self.source.currentIndexChanged.connect(self.change_source)
@@ -118,6 +148,76 @@ class UpdateDialog(TaskDialog):
         self.repository.textChanged.connect(self.clear_result)
         self.auto.toggled.connect(self.auto_changed)
         self.update_source()
+        self.pending()
+        if self.monitor and self.monitor.offer:
+            source,result = self.monitor.offer
+            if source==self.options() and result.release:
+                if result.data:
+                    self.result_found(source,result)
+                else:
+                    self.release_notes = result.notes
+                    self.notes.setVisible(bool(result.notes))
+                    self.status.setText(f"Version {result.release} is listed. Check now to verify the download.")
+
+    def pending(self):
+        if self.monitor:
+            self.monitor.read_pending()
+        self.restart_btn.setVisible(bool(self.monitor and self.monitor.prepared and not self.change))
+
+    def restart_now(self):
+        from recovery_ui import restart
+        try:
+            self.pending()
+            if not self.monitor or not self.monitor.prepared:
+                raise ValueError("Check for a verified update first.")
+            restart(self.home)
+        except (OSError,ValueError) as exc:
+            self.fail(exc)
+
+    def install_now(self):
+        if self.working or not self.change:
+            return
+        import recovery
+        if self.ws.active or self.ws.media or self.ws.approvals or self.ws.maintenance or self.ws.deleting:
+            self.fail("Finish current work or use Update safely to choose when to pause.")
+            return
+        if not message(self,"Update and restart Custom Codex?",
+                       "Save unsent drafts first. A verified local copy of your queue will be saved. "
+                       "Automatic starts will wait for review after restart. Choose Update safely instead "
+                       "if you want a copy of the project files too.","Update and restart"):
+            return
+        archive = self.change
+        self.installing = True
+        def prepare():
+            with _guard:
+                if self.ws.maintenance:
+                    raise ValueError("Another update is underway.")
+                return recovery.prepare(self.ws,self.client,archive)
+        self.work(prepare,self.restart_verified)
+
+    def restart_verified(self, result):
+        release,_ = result
+        self.clear_result()
+        self.pending()
+        if self.monitor:
+            self.monitor.offer=None
+        self.status.setText(self.state_text())
+        try:
+            unchanged=self.client.staged()==release
+        except (ValueError,OSError):
+            unchanged=False
+        with self.ws.lock:
+            if (self.ws.active or self.ws.media or self.ws.deleting or self.ws.approvals
+                    or self.ws.maintenance or not unchanged):
+                self.fail("Work or the prepared update changed. Review it before restarting.")
+                return
+            self.ws.maintenance=True
+            self.home.host.restart=True
+            QTimer.singleShot(0,self.home.host.exit_application)
+
+    def reject(self):
+        if not self.installing:
+            super().reject()
 
     def github(self):
         return self.source.currentData() == "github"
@@ -165,6 +265,8 @@ class UpdateDialog(TaskDialog):
     def clear_result(self, *_):
         self.change, self.release_notes = None, ""
         self.notes.hide()
+        self.quick.hide()
+        self.restart_btn.setVisible(bool(self.monitor and self.monitor.prepared))
         self.error.hide()
         self.status.setText("Choose Check now to verify updates from this source.")
         self.check_btn.setText("Check now")
@@ -172,7 +274,7 @@ class UpdateDialog(TaskDialog):
     def state_text(self):
         try:
             staged = self.client.staged()
-            if staged and staged != VERSION:
+            if staged and staged != self.client.current:
                 return "Version " + staged + " will run after you quit and reopen the app."
         except (OSError, ValueError):
             return "An update could not be verified. The original download is available."
@@ -185,16 +287,23 @@ class UpdateDialog(TaskDialog):
 
     def set_busy(self, busy):
         for control in (self.folder, self.browse, self.source, self.repository, self.channel, self.notes,
-                        self.auto, self.prepare, self.check_btn, self.save_btn, self.copies):
+                        self.auto,self.prepare,self.check_btn,self.save_btn,self.copies,self.programs,
+                        self.quick,self.restart_btn,self.cancel_btn):
             control.setEnabled(not busy)
         self.rollback.setEnabled(not busy and self.client.ready.exists())
         checking = "Checking GitHub Releases and verifying the signature…" if self.github() else "Checking signatures…"
+        if self.installing:
+            checking = "Saving the queue and preparing the verified release…"
+        if not busy:
+            self.installing=False
         self.status.setText(checking if busy else self.state_text())
 
     def apply(self):
         with _guard:
             self.options().save(self.client)
         monitor = getattr(self.home.host, "updates", None)
+        if monitor and monitor.offer and monitor.offer[0]!=releases.settings(self.client):
+            monitor.offer=None
         if monitor and self.auto.isChecked():
             monitor.check()
 
@@ -205,7 +314,10 @@ class UpdateDialog(TaskDialog):
                 box = UpdateSafely(self.home, self.client, self.change)
                 box.exec()
                 if box.prepared:
+                    if self.monitor:
+                        self.monitor.offer=None
                     self.clear_result()
+                    self.pending()
                     self.status.setText(self.state_text())
                     self.rollback.setEnabled(True)
                 box.deleteLater()
@@ -223,9 +335,16 @@ class UpdateDialog(TaskDialog):
             self.change = result.data
             self.release_notes = result.notes
             self.notes.setVisible(bool(result.notes))
-            self.status.setText(f"Verified version {result.release}. Choose Update safely to prepare it.")
+            self.status.setText(f"Verified version {result.release}. Restart now or choose when to pause.")
+            self.quick.show()
+            self.restart_btn.hide()
+            if self.monitor:
+                self.monitor.offer=(source,result)
             self.check_btn.setText("Update safely…")
         else:
+            if self.monitor and self.monitor.offer and self.monitor.offer[0]==source:
+                self.monitor.offer=None
+            self.pending()
             self.status.setText(result.message)
 
     def revert(self):
@@ -245,6 +364,9 @@ class UpdateDialog(TaskDialog):
                 self.channel.select("stable")
                 self.auto.setChecked(False)
                 self.clear_result()
+                if self.monitor:
+                    self.monitor.offer=None
+                self.pending()
                 self.rollback.setEnabled(False)
                 self.status.setText("Quit and reopen to use the original installation.")
             except (OSError, ValueError) as exc:

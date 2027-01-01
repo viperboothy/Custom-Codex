@@ -53,7 +53,7 @@ def make_page():
     patch = PREFIX + "Update.zip"
     update_link = (f'<p class="notice"><b>Already using Custom Codex?</b> <a download href="{patch}">'
                    'Download the signed update ZIP</a>. Leave the ZIP intact, then select its folder in '
-                   '<b>Settings → Application updates</b>. Version 3.0.2 adds optional GitHub Releases support.</p>'
+                   '<b>Settings → Application updates</b>. From 3.0.2 you can also check GitHub Releases.</p>'
                    if (OUTPUT / patch).is_file() else "")
     for title, instructions, choices in DESKTOP:
         html = "<article><h2>" + title + "</h2><p>" + instructions + "</p>"
@@ -73,7 +73,7 @@ def make_page():
 <div class="two"><div class="intro"><span class="tag">Desktop preview &nbsp; {VERSION}</span>
 <h1>Pick up where Codex paused.</h1>
 <p>Set up a project, chat and queue together. Reserve allowance for yourself and resume work when usage returns.</p>
-<p>Link a task to its chat, follow replies as they arrive and set separate limits for Codex usage and API costs.</p></div>
+<p>Check progress against your project files, test a separate build and review software updates.</p></div>
 <figure><picture><source media="(prefers-color-scheme:light)" srcset="{inline(HERE/'dashboard-light.png')}">
 <img alt="Custom Codex dashboard with example checklists, priorities and API choices" src="{inline(HERE/'dashboard.png')}"></picture>
 <figcaption>Example dashboard with fictional projects and balances</figcaption></figure></div>
@@ -88,7 +88,12 @@ def make_page():
 <li>For background work, select an existing project or add a folder. Choose <b>Continue in queue</b> or <b>New task here</b> and review the instructions.</li>
 <li>Choose manual start or <b>Run and auto-resume</b>, then click <b>Queue task</b>. For an active chat, use <b>Queue for later</b> and start it manually after the current turn ends.</li>
 <li>Keep the computer awake and the app running. You can enable background launch in Settings.</li></ol></details>
-<details><summary>New in 3.0.2 · Task limits, live replies and GitHub updates</summary>
+<details open><summary>New in 3.0.3 · Check progress and update software</summary>
+<p>Choose <b>Projects → Verify completion</b> to see open items, check source files or run a trusted local test. Review the selected work before enabling Continuous development. A finished turn can still leave testing, approval or blocked items.</p>
+<p><b>Projects → Testing builds</b> prepares, updates and rolls back a local copy. Start with a self-contained program you built in a project subfolder or a preview manifest. Local tests and builds run as your OS user. Only run trusted projects.</p>
+<p><b>Updates</b> checks Custom Codex releases. New installations offer <code>viperboothy/Custom-Codex</code> on the stable channel. Automatic checks are off by default. Save drafts before choosing <b>Update and restart</b>. Review the queue after restarting.</p>
+<p><b>Installed programs</b> offers one reviewed upgrade at a time through Flatpak, WinGet or Homebrew if present. Your OS handles dependencies and permission prompts.</p></details>
+<details><summary>Earlier in 3.0.2 · Task limits, live replies and GitHub updates</summary>
 <p>Choose <b>Task limits</b> beside Queue task or in the new project wizard. For a saved task use <b>Queue → Limits</b>. Combine Codex percentage points, Codex tokens and paid API dollars. A zero leaves that limit off. Totals carry across turns and restarts.</p>
 <p>Reaching a task limit pauses it for your review, including ongoing checklists. It never triggers paid fallback. Review the cap, save it and choose <b>Run once</b> when ready. Folder rules and your personal reserve still apply.</p>
 <figure><img loading="lazy" src="{inline(HERE/'limits.png')}" alt="Task limits showing separate Codex allowance, token and API dollar fields"><figcaption>Example task usage and remaining amounts</figcaption></figure>

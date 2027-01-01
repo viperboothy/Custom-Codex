@@ -645,6 +645,12 @@ class QueuePage(QWidget):
         rows = []
         for job in state["jobs"]:
             row = dict(job)
+            if job["state"]=="Done":
+                from project_review import turn_outcome
+                rec=self.home.dashboard.reviews.results.get(job["folder"])
+                row["completionStatus"]=turn_outcome(job,rec)
+                if rec and rec.items:
+                    row["completionDetail"]=f"{len(rec.items)-len(rec.pending)}/{len(rec.items)} · {rec.name}"
             linked = []
             thread = threads.get(job.get("thread")) if job["profile"] == profile else None
             project = owners.get((job["profile"], job["id"]))
@@ -667,7 +673,10 @@ class QueuePage(QWidget):
         key = (jobs, state["settings"]["enabled"], state["settings"]["profile"])
         if self.last != key:
             self.last = key
-            self.count.setText(str(sum(j["state"] != "Done" for j in jobs)) + " open")
+            from project_review import REVIEW
+            review_count=sum(j.get("completionStatus") in REVIEW for j in jobs)
+            self.count.setText(str(sum(j["state"] != "Done" for j in jobs)) + " open"+
+                               (f"  ·  {review_count} to review" if review_count else ""))
             current = next((j for j in jobs if j["state"] == "Running"), None)
             self.jump.setVisible(bool(current))
             self.jump.setToolTip("Show running task · " + current["title"] if current else "")
@@ -728,6 +737,10 @@ class QueuePage(QWidget):
         if current:
             menu.addAction("Duplicate as manual task…", lambda: self.duplicate(job))
             menu.addAction("Permissions…", lambda: self.home.dialog(ApprovalCentre, job, "folder"))
+        from review_ui import open_task
+        from builds_ui import Builds
+        menu.addAction("Verify completion…",lambda:open_task(self.home,job))
+        menu.addAction("Prepare testing build…",lambda:self.home.dialog(Builds,job["folder"]))
         menu.addAction("Task report…", lambda: self.report(job))
         if current and job.get("nextSettings"):
             menu.addAction("Discard pending changes", lambda: self.home.change("clear_changes", id=job["id"]))
@@ -816,6 +829,10 @@ class QueuePage(QWidget):
                 note = job["reason"]
             elif not job["auto"] and not job.get("once"):
                 note = "Manual start · " + ("Select Run once" if enabled else "Enable queue, then select Run once")
+        if status=="Done" and job.get("completionStatus"):
+            note = job["completionStatus"]
+            if job.get("completionDetail"):
+                note = "Turn finished  ·  Project "+note.lower()+"  ·  "+job["completionDetail"]
         if job.get("pauseAfter"):
             note = "Pausing after this turn"
         elif job.get("waitingSince"):

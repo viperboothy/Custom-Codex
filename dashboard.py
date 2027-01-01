@@ -3,6 +3,8 @@ from PySide6.QtCore import Qt, QTimer, QPoint
 from PySide6.QtWidgets import (QFileDialog, QListWidget, QListWidgetItem, QMenu, QProgressBar, QStackedWidget,
                                QWidget, QSizePolicy)
 
+from review_ui import ReviewIndex, open_project
+from project_review import summaries, REVIEW
 from inventory import GOALS, TURN, assignment, clean_text, project_rows
 from chat_tools_ui import Notebook
 from chat_context import note_values
@@ -62,6 +64,7 @@ class Dashboard(QWidget):
         self.projects, self.selection = [], None
         self.tracked, self.hidden = [], set()
         self.last = None
+        self.reviews = ReviewIndex(self)
         self.current_key = ""
         self.thread_key = None
         self.list_changed = False
@@ -112,6 +115,7 @@ class Dashboard(QWidget):
         self.side_stack.setMaximumWidth(540)
         body.addWidget(self.side_stack, 4)
         side, detail = panel(pad=14, gap=9)
+        self.detail_content=detail
         self.detail_scroll = scroller(side)
         self.side_stack.addWidget(self.detail_scroll)
         placeholder, content = panel()
@@ -148,6 +152,11 @@ class Dashboard(QWidget):
                              self.selection["folders"]), "compact", "View checks, checkpoints, budgets and reports")
         detail.addLayout(row((self.path, 1), self.folder_rules))
         detail.addLayout(row((self.preview, 1), (self.health, 1)))
+        self.verify = button("Verify completion",lambda:open_project(self.home,self.selection),"compact",
+                             "Check progress files, run local tests and review unfinished work")
+        self.builds = button("Testing builds",lambda:open_project(self.home,self.selection,True),"compact",
+                             "Prepare testing build, install an update or roll back a local copy")
+        detail.addLayout(row((self.verify,1),(self.builds,1)))
         detail.addWidget(separator())
         self.progress = label("", "subhead")
         self.edit = button("Edit checklist", lambda: self.home.dialog(Checklist, self.selection), "link")
@@ -191,7 +200,7 @@ class Dashboard(QWidget):
         settings = state["settings"]
         chat = state["chat"]
         current_chat = (chat["profile"], chat["project"], chat["thread"]) if chat["busy"] else None
-        key = (current_chat, state["revision"], settings["projects"], settings["checklists"], settings.get("hiddenProjects"), settings.get("addedProjects"), settings["profile"],
+        key = (self.reviews.revision,current_chat, state["revision"], settings["projects"], settings["checklists"], settings.get("hiddenProjects"), settings.get("addedProjects"), settings["profile"],
                settings["archived"], [(j["id"], j["state"], j["thread"], j.get("modified"),
                                       j.get("plan"), j.get("chatHold"), j.get("waitForRelease"), j.get("queueProject")) for j in jobs])
         self.scanning = state["scanning"]
@@ -200,6 +209,8 @@ class Dashboard(QWidget):
             # Only named projects and folders deliberately tracked in this profile.
             self.hidden = set(settings.get("hiddenProjects", []))
             self.tracked = [p for p in project_rows(state) if assignment(p)]
+            for item in self.tracked:
+                summaries(item,self.reviews.results)
             if current_chat:
                 profile, project, thread = current_chat
                 for item in self.tracked:
@@ -212,6 +223,8 @@ class Dashboard(QWidget):
                         break
             self.projects = [p for p in self.tracked if p["key"] not in self.hidden]
             self.filter()
+        paths = [j["folder"] for j in jobs]+[f for p in self.projects for f in p["folders"]]
+        self.reviews.refresh(paths,tuple((j["id"],j["state"]) for j in jobs))
         warnings = state.get("catalogErrors", {})
         names = sum(r["kind"] == "project" for r in self.projects)
         folders = len(self.projects) - names
@@ -271,7 +284,7 @@ class Dashboard(QWidget):
             if which == "todo" and not p["remaining"]:
                 continue
             if which == "attention" and p["status"] not in ("Review", "Blocked", "Failed", "Interrupted",
-                                                            "Limit reached", "Budget reached", "Paused"):
+                                                            "Limit reached", "Budget reached", "Paused", *REVIEW):
                 continue
             if query and not any(query in s.casefold() for s in [p["name"], p["profile"], *p["folders"],
                                          *(t["title"] for t in p["threads"]), *p["remaining"]]):
@@ -394,10 +407,14 @@ class Dashboard(QWidget):
         self.folder_rules.setEnabled(bool(paths))
         self.preview.setEnabled(bool(paths))
         self.health.setEnabled(bool(paths))
+        self.verify.setEnabled(bool(paths))
+        self.builds.setEnabled(bool(paths))
         self.meter.setVisible(bool(p["progress"]))
         if p["progress"]:
             done, total, source = p["progress"]
-            clipped(self.progress, f"{source}   {done}/{total}")
+            clipped(self.progress, f"{done/total:.0%}  ·  {done}/{total}   {source}",
+                    source+"  ·  "+", ".join(r.name for r in p.get("diskReviews",{}).values()))
+            self.meter.setAccessibleDescription(f"{source} · {done} of {total} complete")
             self.meter.setRange(0, total)
             self.meter.setValue(done)
         else:

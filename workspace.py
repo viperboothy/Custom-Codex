@@ -461,6 +461,8 @@ class Workspace:
             self.record(None, 'Project hidden' if data['hide'] else 'Project restored', row['name'])
             return
         if data['op'] == 'checklist':
+            if 'expectedItems' in data and data['expectedItems'] != row['manual']:
+                raise ValueError('My checklist changed. Review it again.')
             items = data['items']
             if (not isinstance(items, list) or len(items) > 200 or any(not isinstance(s, dict)
                     or not isinstance(s.get('step'), str) or not 1 <= len(s['step'].strip()) <= 500

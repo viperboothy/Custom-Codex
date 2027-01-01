@@ -193,11 +193,12 @@ class Home(QWidget):
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.time = label("", "muted")
         self.approval_btn = button("Approvals", lambda: self.dialog(ApprovalCentre), "link")
+        self.update_btn = button("Updates",self.open_updates,"link","Custom Codex and installed program updates")
         self.monitor_btn = button("Monitor", self.monitor, "link")
         from recovery_ui import RestartReview
         self.recovery_button = button("Review saved work", lambda: self.dialog(RestartReview), "link")
         self.recovery_button.setVisible(bool(ws.recovery_notice or any(j.get("recovered") for j in ws.jobs)))
-        content.addLayout(row((self.status, 1), self.recovery_button, self.monitor_btn, self.approval_btn, self.time))
+        content.addLayout(row((self.status, 1), self.recovery_button, self.update_btn, self.monitor_btn, self.approval_btn, self.time))
         self.go(0)
         self.refresh()
         for key, target in (("Ctrl+1", lambda: self.go(0)), ("Ctrl+2", lambda: self.go(1)),
@@ -206,6 +207,10 @@ class Home(QWidget):
                             ("Ctrl+R", lambda: self.change("refresh"))):
             QShortcut(QKeySequence(key), self, activated=target)
 
+    def open_updates(self):
+        from updates_ui import UpdateDialog
+        self.dialog(UpdateDialog)
+
     def monitor(self):
         from monitor_ui import Monitor
         self.dialog(Monitor)
@@ -213,6 +218,10 @@ class Home(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         short = event.size().height() < 674
+        detail=self.dashboard.detail_content
+        dense=event.size().height()<760
+        detail.setSpacing(4 if dense else 9)
+        detail.setContentsMargins(*((10,8,10,8) if dense else (14,14,14,14)))
         self.outer_content.setSpacing(8 if short else 13)
         self.outer_content.setContentsMargins(*((14, 8, 14, 6) if short else (18, 14, 18, 10)))
         for metric in (self.codex, self.reserve, self.api, self.credit, self.pc):
@@ -278,6 +287,8 @@ class Home(QWidget):
             self.queue.composer.prompt.setFocus()
 
     def change(self, op, **kwargs):
+        if op=="refresh":
+            self.dashboard.reviews.signature=None
         try:
             self.ws.change(dict(op=op, **kwargs))
         except (ValueError, OSError) as exc:
@@ -553,6 +564,14 @@ class Home(QWidget):
                     if request.get("payment"):
                         QTimer.singleShot(0, self, lambda: self.review_payment(request["id"]))
             self.approval_btn.setText("Approvals" + ("  ·  " + str(len(s["approvals"])) if s["approvals"] else ""))
+            monitor = getattr(self.host,"updates",None)
+            badge = ("Restart to update" if monitor and monitor.prepared else
+                     "Update available" if monitor and monitor.offer else "Updates")
+            if self.update_btn.text()!=badge:
+                self.update_btn.setText(badge)
+                self.update_btn.setObjectName("compact" if badge=="Updates" else "primary")
+                self.update_btn.style().unpolish(self.update_btn)
+                self.update_btn.style().polish(self.update_btn)
             self.banner.setVisible(bool(s["approvals"]))
             self.update_status()
         finally:

@@ -6,6 +6,10 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote
 
+if sys.platform.startswith("linux"):
+    from linux_ui import system_keyboard
+    _keyboard = system_keyboard()
+
 from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, Qt, QTimer, QUrl
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWebEngineCore import (

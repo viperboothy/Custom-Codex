@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Custom Codex Credit
 // @namespace    local.customcodex.desktop
-// @version      3.0.2
+// @version      3.0.3
 // @description  Read the displayed USD balance for this computer. Optional short checks close their own tab.
 // @match        https://platform.openai.com/settings/organization/billing/overview*
 // @match        http://127.0.0.1/custom-codex-credit/setup*

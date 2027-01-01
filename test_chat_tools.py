@@ -339,6 +339,7 @@ class ChatTools(unittest.TestCase):
         with patch("updates_ui.updater", return_value=client), patch("updates.VERIFY_KEY",pub):
             d = self.box(UpdateDialog)
             self.assertFalse(d.auto.isChecked())
+            d.source.select("folder")
             d.folder.setText(str(source))
             d.auto.click()
             d.save_btn.click()

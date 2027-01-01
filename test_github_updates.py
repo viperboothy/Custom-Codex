@@ -239,6 +239,11 @@ class UpdateWindow(Signed, unittest.TestCase):
 
     def test_picker_remember_channel_no_automatic_checks_and_clear_on_revert(self):
         d = self.dialog()
+        self.assertTrue(d.repository.isVisible())
+        self.assertEqual(d.repository.text(),gh.DEFAULT_REPO)
+        self.assertEqual(d.channel.currentData(),"stable")
+        self.assertFalse(d.folder.isVisible() or d.auto.isChecked())
+        d.source.select("folder")
         self.assertTrue(d.folder.isVisible())
         self.assertFalse(d.repository.isVisible() or d.auto.isChecked())
         d.auto.click()

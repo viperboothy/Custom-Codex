@@ -1,4 +1,4 @@
-Custom Codex 3.0.2  |  Desktop preview
+Custom Codex 3.0.3  |  Desktop preview
 
 Open the app
   • Windows. Extract the complete ZIP, then open Custom Codex.exe.
@@ -10,7 +10,26 @@ Codex installation is needed for the main window. Use your own OS account.
 These are unsigned preview builds. Your OS or administrator may restrict
 opening unsigned software. No administrative access is required by the launcher.
 
-New in 3.0.2
+New in 3.0.3
+  • Projects > Verify completion checks local progress files and source.
+    A finished task can still have a blocked or unfinished project.
+    Approval and manual testing labels are suggestions. Review the items.
+    Run tests only in trusted projects. They run on your PC outside the
+    Codex sandbox. Select work and review the queue before continuing.
+  • Projects > Testing builds prepares a separate local copy. Select a
+    built program in its own output folder or use a reviewed preview
+    manifest. Close the app before switching versions. Rollback changes
+    the local copy only. App data and external installs stay separate.
+  • Updates opens Custom Codex release checks. New installs prefill
+    viperboothy/Custom-Codex on the stable channel. When idle, choose
+    Update and restart after saving drafts. Review the queue afterwards.
+  • Installed programs checks Flatpak apps on Linux, WinGet packages on
+    Windows and Homebrew formulae or casks on macOS. Check the app,
+    version and source. Save your work before approving an update.
+    The package manager can update dependencies or request permission.
+    OS and driver updates remain in your operating system's controls.
+
+Earlier changes in 3.0.2
   • Queue > Assign project assigns the task and its conversation together.
     A new chat joins when Codex creates it. For an existing queue, the
     first launch keeps manual chat choices and links unambiguous tasks.
@@ -72,7 +91,7 @@ Choose Dark, Light or Follow system. Dark is the default. The app saves
 your choice on this computer, including for its browser controls.
 
 Check a website
-Use the complete 3.0.2 download to get the browser engine. The small
+Use the complete 3.0.3 download to get the browser engine. The small
 signed update cannot install it. On Windows ARM64, preview requires
 Windows 11 with x64 emulation. The browser needs a working sandbox.
 
@@ -278,7 +297,7 @@ Forgetting the folder and deleting chats keep existing encrypted copies.
 
 Application updates
 Choose Settings > Application updates. In 3.0.1 and earlier, use the
-folder containing the signed ZIP to upgrade to 3.0.2 first. Leave the
+folder containing the signed ZIP to upgrade to 3.0.3. Leave the
 ZIP intact. Use a full download for a runtime change.
 
 In 3.0.2, choose Local folder or GitHub Releases. For GitHub, enter the

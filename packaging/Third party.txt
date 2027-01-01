@@ -1,4 +1,4 @@
-Custom Codex 3.0.2 is an independent desktop client. These components
+Custom Codex 3.0.3 is an independent desktop client. These components
 retain their upstream licenses and ownership.
 
 • OpenAI Codex CLI 0.180.0. The standard command-line binaries come from
@@ -22,7 +22,7 @@ retain their upstream licenses and ownership.
   these LGPL components are permitted. Keep the application files and
   libraries separate. For a modified macOS bundle, use your own signing
   identity when building a distributable application.
-  The companion download Custom-Codex-3.0.2-Qt-sources.zip contains the
+  The companion download Custom-Codex-3.0.3-Qt-sources.zip contains the
   matching upstream Qt and Qt for Python sources. Offer that archive and
   the source links alongside these desktop downloads. See also
   https://doc.qt.io/qtforpython-6/licenses.html

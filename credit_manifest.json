@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Custom Codex Credit",
   "description": "Show the OpenAI Billing balance in Custom Codex. Optional background checks use a temporary tab.",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "permissions": ["storage", "alarms"],
   "host_permissions": ["http://127.0.0.1/*"],
   "background": {"service_worker": "credit_worker.js"},

@@ -7,7 +7,8 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledIte
 from routing import FALLBACKS, PAID_RULES, task_payment
 from ui_parts import MINT, BLUE, AMBER, MUTED, TEXT, RED, API_LABELS, now_text, relative, view_label
 
-COLORS = {"High": AMBER, "Normal": BLUE, "Low": MUTED, "mixed": AMBER, "Done": MINT,
+COLORS = {"Completed": MINT, "Partially completed": AMBER, "Awaiting testing": AMBER,
+          "Awaiting approval": AMBER, "Turn finished": BLUE, "Work left": AMBER, "High": AMBER, "Normal": BLUE, "Low": MUTED, "mixed": AMBER, "Done": MINT,
           "Running": MINT, "Ready": MINT, "Review": AMBER, "Failed": RED, "Waiting": AMBER,
           "Interrupted": AMBER, "Limit reached": AMBER, "In progress": MINT, "Blocked": RED,
           "Goals complete": MINT, "Queue complete": MINT, "Checklist complete": MINT}
@@ -25,6 +26,8 @@ def project_cells(r):
             "My checklist": "items", "Task plan": "steps", "Latest reply": "items",
             "Queue tasks": "tasks", "Codex goals": "goals"}.get(count[2], "")
         progress = f"{count[0]} of {count[1]} " + (unit.rstrip("s") if count[1] == 1 else unit)
+        if count[2].startswith("Project file"):
+            progress = f"{count[0]/count[1]:.0%} · {count[0]}/{count[1]}"
     return [(r["name"], subtitle, TEXT), (progress, status if count else r["next"],
             COLORS.get(r["status"], TEXT)), (priority.capitalize() or "—", "", COLORS.get(priority, MUTED)),
             (API_LABELS[pay], "", AMBER if pay in (*PAID_RULES, "mixed") else MUTED)]
@@ -53,9 +56,11 @@ def queue_cells(job):
         hints.append("Open project")
     if hints:
         subtitle += "\n" + " / ".join(hints) + "  ·  " + detail
+    if status=="Done":
+        status=job.get("completionStatus",status)
     return [(job["title"], subtitle, TEXT),
             (status, source if status in ("Running", "Queued", "Waiting", "Ready") else
-             f"{job['runs']} run" + ("s" if job["runs"] != 1 else ""), COLORS.get(status, TEXT)),
+             job.get("completionDetail") or f"{job['runs']} run" + ("s" if job["runs"] != 1 else ""), COLORS.get(status, TEXT)),
             ("Auto" if job["auto"] else "Manual", API_LABELS[policy], MINT if job["auto"] else BLUE)]
 
 
@@ -99,7 +104,8 @@ class Records(QAbstractTableModel):
             return lead + first + (" · " + second if second else "")
         if role == Qt.ItemDataRole.ToolTipRole:
             if not self.projects:
-                return "\n".join((r["title"], self.cells[index.row()][0][1], r["folder"], r["reason"]))
+                return "\n".join((r["title"], self.cells[index.row()][0][1], r["folder"], r["reason"],
+                                   " · ".join(filter(None,(r.get("completionStatus"),r.get("completionDetail"))))))
             if col == 0:
                 return "\n".join([r["name"], now_text(r["updated"]), *r["folders"]])
             if col == 1:

@@ -24,7 +24,14 @@ def capture(name):
 
 app = QApplication([])
 style(app)
-with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_value=None), \
+def shot(box,name):
+    box.show()
+    for _ in range(9):
+        app.processEvents()
+    assert box.grab().save(str(HERE/(name+".png")))
+    box.reject()
+    box.deleteLater()
+with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_value=None), patch("review_ui.daemon",return_value=None), \
      patch.object(w, "STATE", Path(temp)), patch.object(accounts, "STATE", Path(temp)), \
      patch.dict(os.environ, {"CUSTOM_CODEX_API_KEY":"", "OPENAI_ADMIN_KEY":""}), \
      patch.dict(w.PROFILES, {"Codex CLI":Path(temp)}, clear=True):
@@ -161,10 +168,51 @@ with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_val
     with patch.object(updates_ui, "updater", return_value=example):
         dialog = updates_ui.UpdateDialog(win.hosted)
         dialog.source.select("github")
-        dialog.repository.setText("example/Custom-Codex")
+        dialog.repository.setText("viperboothy/Custom-Codex")
         dialog.show()
         for _ in range(8):
             app.processEvents()
         assert dialog.grab().save(str(HERE / "github.png"))
         dialog.close()
+    import project_review as evidence
+    import software_updates as programs
+    from review_ui import Completion
+    from software_ui import SoftwareUpdates
+    from builds_ui import Builds
+    from PySide6.QtCore import Qt
+    project=next(p for p in win.hosted.dashboard.projects if p["name"]=="Weather Station")
+    folder=project["folders"][0]
+    progress=evidence.read_list("PROGRESS.md",b"""- [x] Add daily forecasts
+- [x] Cache the last reading
+- [x] Implement offline mode
+- [x] Update labels
+- [x] Save preferences
+- [ ] Add a 7-day chart
+- [ ] Check the unit selector with the keyboard
+- [ ] Manual test on a tablet
+- [ ] Owner approval for publishing""")
+    verified=evidence.Verification("58 source files read  ·  4 files or folders excluded\n"
+                "37 Python, JSON or TOML files parsed  ·  0 errors\n"
+                "8 possible test files  ·  Tests have not run in this check.\n"
+                "These checks cannot prove project completion or replace manual testing.",False,"sample")
+    with patch("project_review.inspect_folder",return_value=progress),patch(
+            "project_review.verify_files",return_value=verified),patch("chat_tools_ui.daemon",side_effect=lambda f:f()):
+        dialog=Completion(win.hosted,folder,project)
+        dialog.items.item(0).setCheckState(Qt.CheckState.Checked)
+        dialog.items.item(1).setCheckState(Qt.CheckState.Checked)
+        shot(dialog,"completion")
+    state={"prepared":"ab53ca7b1ecd","current":"3db71293c808","previous":"684ad5acc3d1"}
+    records={k:dict(name="Weather Station",entry="weather-station",hashes=list(range(17)),size=1532960)
+             for k in state}
+    with patch("project_builds.describe_versions",return_value=(state,records)):
+        shot(Builds(win.hosted,folder),"builds")
+    with patch("software_updates.available",return_value=(programs.FLATPAK,Path("/usr/bin/flatpak"))):
+        dialog=SoftwareUpdates(win.hosted)
+        catalog=tuple(programs.Package(programs.FLATPAK,scope,"org.example."+name.replace(" ","")+"/x86_64/stable",
+                       name,v1,v2,"Example repository") for name,scope,v1,v2 in [
+                       ("Audio Studio","user","2.3.1","2.4.0"),("Field Notes","system","1.4.2","1.4.3"),
+                       ("Garden Planner","user","4.1.1","4.2.0")])
+        dialog.show_report(programs.Report(catalog))
+        dialog.apps.setCurrentRow(1)
+        shot(dialog,"programs")
     win.shutdown()
