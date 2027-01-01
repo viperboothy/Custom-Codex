@@ -88,7 +88,12 @@ def make_page():
 <li>For background work, select an existing project or add a folder. Choose <b>Continue in queue</b> or <b>New task here</b> and review the instructions.</li>
 <li>Choose manual start or <b>Run and auto-resume</b>, then click <b>Queue task</b>. For an active chat, use <b>Queue for later</b> and start it manually after the current turn ends.</li>
 <li>Keep the computer awake and the app running. You can enable background launch in Settings.</li></ol></details>
-<details open><summary>New in 3.0.5 · Project blocks</summary>
+<details open><summary>New in 3.0.6 · Speed and linked chats</summary>
+<p>Choose <b>Speed</b> beside Model and Effort in Chat, New task, Task settings or the project wizard. Auto can keep a chat’s last speed. Select Standard to turn off faster modes. Fast and Ultrafast appear for supporting profiles and models and can use more allowance.</p>
+<figure><img loading="lazy" src="{inline(HERE/'speed.png')}" alt="Speed choices in a sample chat"><figcaption>Speed changes how quickly a reply is generated. Effort changes how much reasoning the model uses.</figcaption></figure>
+<p>Opening a linked chat from Projects, the sidebar or Queue now shows the task’s choices. Draft changes stay separate. Use <b>Queue settings</b> to compare or copy the task’s choices.</p>
+<p>In <b>Queue → Task settings</b>, use <b>Save for next turn</b> for active work. Existing turns keep their settings. Paid API permissions are unchanged. The credit reader stays at version 3.0.5.</p></details>
+<details><summary>Project blocks in 3.0.5</summary>
 <p>Group tasks by project in <b>Queue</b>. Click a heading or use Space, Left or Right to fold or expand it. Use <b>Hide output</b> to make room. The <b>Project blocks</b> menu also offers a single <b>Priority list</b>.</p>
 <figure><img loading="lazy" src="{inline(HERE/'blocks.png')}" alt="Three projects in one queue with the second block collapsed"><figcaption>Running work, the next task and manual checks stay visible on the block headings.</figcaption></figure>
 <p>All projects still share one priority order. Collapsing a block never pauses its tasks. Select <b>Up next</b> or the running count to reveal a task. The queue remembers your view for this account on this computer.</p>

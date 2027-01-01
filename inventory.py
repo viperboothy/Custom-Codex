@@ -109,6 +109,10 @@ def fetch(profile, owner, cache, include_archived, closing, publish, attach):
         except (RpcError, TypeError, KeyError, AttributeError, ValueError):
             models = {}
         try:
+            defaults = client.model_defaults() if models else {}
+        except (RpcError, TypeError, KeyError, AttributeError, ValueError):
+            defaults = {}
+        try:
             projects = client.projects()
         except RpcError:
             projects = []
@@ -142,6 +146,7 @@ def fetch(profile, owner, cache, include_archived, closing, publish, attach):
                     publish(None)
                     return False
                 publish({"projects": projects, "threads": [t.copy() for t in threads], "models": models,
+                         "modelDefaults": defaults,
                          "loading": busy, "warning": warning})
                 return True
             return False

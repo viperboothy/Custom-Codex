@@ -15,7 +15,8 @@ from chat_tools_ui import ChatLabel, FileReview, Notebook, Prompt, export_chat
 from codex_bridge import daemon
 from locations import HOME
 from media_ui import Images, Speaker, Voice
-from model_ui import ModelPicker
+from model_ui import ModelPicker, effort_title
+from models import SPEED_NAMES, task_selection
 from routing import DIRECT_PAID, FOLDER_OPTIONS, chat_rule, project_rule
 from settings_ui import Access, Billing, confirm_api
 from ui_parts import Combo, Dialog, button, clipped, col, label, layout, line, message, now_text, panel, row
@@ -166,6 +167,34 @@ def chat_tasks(state):
             and j["profile"] == chat["profile"] and j["folder"] == chat["folder"]]
 
 
+def linked_model_task(jobs, thread, preferred=None):
+    """Follow one identifiable task. Never guess from project name or queue order."""
+    chosen = next((j for j in jobs if j["id"] == preferred), None)
+    if chosen and chosen["state"] != "Done":
+        return chosen
+    running = [j for j in jobs if j["state"] == "Running"]
+    if running:
+        return running[0] if len(running) == 1 else None
+    pending = [j for j in jobs if j["state"] != "Done"]
+    candidates = pending or jobs
+    if pending:
+        return pending[0] if len(pending) == 1 else None
+    last = (thread or {}).get("lastTurn")
+    if last:
+        candidates = [j for j in candidates if j.get("lastTurn") == last]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def model_title(model, catalogue):
+    return catalogue.get(model, {}).get("name") or model or "Codex default"
+
+
+def model_summary(job, catalogue):
+    speed = job.get("confirmedSpeed") or job.get("speed", "")
+    return " · ".join((model_title(job.get("selectedModel") or job.get("codexModel"), catalogue),
+                       effort_title(job.get("effort") or "auto"), SPEED_NAMES.get(speed, "Unavailable")))
+
+
 class QueueComparison(Dialog):
     """Compare only work attached to this conversation and explicitly copy message options."""
     def __init__(self, home):
@@ -173,8 +202,11 @@ class QueueComparison(Dialog):
         self.home = home
         self.page = home.chat
         self.rows = {j["id"]: j for j in chat_tasks(home.state)}
+        preferred = self.page.inherited or self.page.model_tasks.get(self.page.model_key)
+        active = linked_model_task(list(self.rows.values()), None, preferred)
         self.choice = Combo("Linked task", [(k, j["title"] + "   ·   " + j["state"])
-                                           for k, j in self.rows.items()], self.page.inherited)
+                                           for k, j in self.rows.items()],
+                            active["id"] if active else preferred)
         self.body.addWidget(self.choice)
         self.folder = label("", "muted")
         self.body.addWidget(self.folder)
@@ -186,7 +218,7 @@ class QueueComparison(Dialog):
         self.body.addLayout(table, 1)
         for i, name in enumerate(("Setting", "Queue task", "Next message")):
             table.addWidget(label(name, "subhead"), 0, i)
-        for i, name in enumerate(("Codex model", "Effort", "Allowance", "Browser check", "Checkpoint", "Desktop tools"), 1):
+        for i, name in enumerate(("Codex model", "Effort", "Speed", "Allowance", "Browser check", "Checkpoint", "Desktop tools"), 1):
             table.addWidget(label(name, "muted"), i, 0)
             for column in (1, 2):
                 cell = label("")
@@ -216,14 +248,18 @@ class QueueComparison(Dialog):
         def option(check):
             return "On" if check else "Off"
         label_map = {s[0]:s[1] for s in page.payment_options}
-        names = [job.get("selectedModel") or "Codex default", selection["model"] or "Codex default",
-                 job.get("effort") or "Auto", selection["effort"] or "Auto",
+        names = [model_title(job.get("selectedModel"), page.picker.models),
+                 model_title(selection["model"], page.picker.models),
+                 effort_title(job.get("effort") or "auto"), effort_title(selection["effort"] or "auto"),
+                 SPEED_NAMES.get(job.get("speed", ""), "Unavailable"),
+                 SPEED_NAMES.get(selection.get("speed", ""), "Unavailable"),
                  label_map[mode], page.payment.currentText(), job.get("webCheck") or "Off",
                  checks["webCheck"] or "Off", option(job.get("checkpoint")), option(checks["checkpoint"]),
                  option(job["pc"]), option(page.pc.isChecked())]
         for label_widget, name in zip(self.values, names):
             clipped(label_widget, name)
-        clipped(self.folder, job["profile"] + "   ·   " + job["folder"])
+        path = self.folder.fontMetrics().elidedText(job["folder"], Qt.TextElideMode.ElideMiddle, 420)
+        clipped(self.folder, job["profile"] + "   ·   " + path, job["folder"])
         self.note.setText(("Pending next-turn settings. " if original.get("nextSettings") else "") +
                           "Folder rule  ·  " + FALLBACKS[rule["fallback"]] + "   ·   Paid model  ·  " +
                           self.home.state["settings"]["apiModel"])
@@ -233,7 +269,7 @@ class QueueComparison(Dialog):
         state = self.home.ws.view()
         current = next((j for j in chat_tasks(state) if j["id"] == self.choice.currentData()), None)
         if not old or not current or state["chat"]["busy"] or any(old.get(k) != current.get(k) for k in
-                ("runs","editVersion","nextSettings","payment","selectedModel","effort","rule","webCheck",
+                ("runs","editVersion","nextSettings","payment","selectedModel","effort","speed","rule","webCheck",
                  "checkpoint","pc","thread","profile","folder")):
             raise ValueError("The task or conversation changed. Reopen the comparison.")
         self.home.refresh()
@@ -262,6 +298,7 @@ class ChatPage(QWidget):
         self.running_threads = set()
         self.starting = []
         self.thread_models = {}
+        self.model_tasks = {}
         self.model_key = None
         self.track_choices = {}
         self.inherited = None
@@ -377,6 +414,9 @@ class ChatPage(QWidget):
         self.chats.installEventFilter(self)
         self.prompt.textChanged.connect(self.enable_send)
         right.addWidget(self.prompt)
+        self.model_note = label("", "muted")
+        self.model_note.hide()
+        right.addWidget(self.model_note)
         self.pc = QCheckBox("Desktop tools")
         self.pc.toggled.connect(self.desktop_toggle)
         self.mode.currentIndexChanged.connect(self.choose_mode)
@@ -385,10 +425,12 @@ class ChatPage(QWidget):
         self.stop = button("Stop reply", self.stop_reply, "danger")
         self.send = button("Send", self.submit, "primary")
         self.picker = ModelPicker()
-        self.picker.setMaximumWidth(465)
+        self.picker.setMaximumWidth(640)
+        for picker in (self.picker.model, self.picker.effort, self.picker.speed):
+            picker.currentIndexChanged.connect(self.remember_model)
         self.api_model = label("", "subhead")
         self.manage = button("Manage API", lambda: self.home.dialog(Billing), "link")
-        right.addLayout(row((self.picker, 4), (self.api_model, 4), self.manage, 1, self.pc, self.stop, self.send))
+        right.addLayout(row((self.picker, 6), (self.api_model, 4), self.manage, self.pc, self.stop, self.send))
         self.payment.currentIndexChanged.connect(self.choose_payment)
         self.reply_timer = QTimer(self)
         self.reply_timer.setInterval(125)
@@ -742,24 +784,80 @@ class ChatPage(QWidget):
         folder = self.project_folder(self.project_rows.get(project_id))
         self.select(folder, keep_text=True, project=project_id)
 
-    def queue_options(self, job):
+    def remember_model(self, *_):
+        # Combo.fill blocks signals. Only an intentional edit should stop following Queue.
+        if self.model_key is not None:
+            self.thread_models[self.model_key] = self.picker.value()
+            self.inherited = None
+
+    def refresh_model(self, state, current, new_chat):
+        chat = state["chat"]
+        key = (chat["profile"], self.last_draft, chat["folder"] if chat["thread"] else "")
+        changed = self.model_key != key
+        if (changed and not new_chat and chat["thread"] and self.model_key
+                and isinstance(self.model_key[1], tuple)
+                and self.model_key[0] == key[0] and self.model_key in self.thread_models):
+            # First send promotes the draft to a new thread without changing the chat ID.
+            self.thread_models.setdefault(key, self.thread_models.pop(self.model_key))
+        self.model_key = key
+        linked = chat_tasks(state)
+        job = linked_model_task(linked, current, self.model_tasks.get(key))
+        effective = dict(job, **job.get("nextSettings", {})) if job else {}
+        rule = project_rule(state["settings"], chat["profile"], chat["folder"]) if job else None
+        follows = bool(job and chat_allowance(effective, rule) != "api_only")
+        custom = self.thread_models.get(key)
+        choice = custom or (task_selection(effective) if follows else dict(model="", effort=""))
+        initial = choice if changed or choice != self.picker.value() else None
+        self.picker.refresh(state, current, initial)
+        self.inherited = job["id"] if follows and not custom else None
+        self.queue_link.setVisible(bool(linked) and not chat["busy"])
+        self.queue_link.setText("Queue settings •" if self.inherited else "Queue settings")
+        note = ""
+        running = next((j for j in linked if j["state"] == "Running"), None)
+        if len(linked) > 1 and not job:
+            note = "Several tasks use this chat. Choose a task in Queue settings."
+        elif linked and not job:
+            note = "The chat has moved on. Use Queue settings to copy the earlier task’s choices."
+        elif running and running.get("source") == "api":
+            note = "Running on paid API · " + state["settings"]["apiModel"] + "  /  Your next message is separate."
+        elif running and (task_selection(running) != choice or running.get("confirmedSpeed")):
+            scope = "Draft settings below" if custom or running is not job else "Next turn below"
+            if task_selection(running) == choice:
+                scope = "Editing this draft keeps task settings unchanged."
+            note = "Running · " + model_summary(running, self.picker.models) + "    /    " + scope
+        elif follows and custom and choice != task_selection(effective):
+            note = "Queue · " + model_summary(effective, self.picker.models) + "  /  This draft has its own settings."
+        elif self.inherited:
+            note = "Following Queue · Editing this draft keeps task settings unchanged."
+        clipped(self.model_note, note)
+        self.model_note.setVisible(bool(note) and not chat["busy"] and self.payment.currentData() not in DIRECT_PAID)
+
+    def queue_options(self, job, *, opening=False):
         """Copy selections only. Never copy automatic work or payment approval."""
         chat = self.home.state["chat"]
         if not (chat["thread"] and chat["thread"] == job["thread"] and chat["profile"] == job["profile"]
                 and chat["folder"] == job["folder"] and not chat["busy"]):
             self.home.note("The conversation or folder changed. Select the task again.")
             return
+        if opening and (self.model_key in self.thread_models or self.prompt.toPlainText() or self.files):
+            self.home.note("Kept your draft. Use Queue settings to copy the task options.")
+            return
         job = dict(job, **job.get("nextSettings", {}))
         rule = project_rule(self.home.state["settings"], job["profile"], job["folder"])
         with self.ws.lock:
             self.ws.chat.forget_payment()
         self.payment.select(chat_allowance(job,rule))
-        selected = dict(model=job.get("selectedModel",""), effort=job.get("effort",""))
+        selected = task_selection(job)
         item = next((t for t in self.rows if t["id"] == job["thread"]), None)
         self.picker.refresh(self.home.state, item, selected)
-        self.thread_models[self.model_key] = selected
+        self.thread_models.pop(self.model_key, None)
+        self.model_tasks[self.model_key] = job["id"]
+        linked = linked_model_task(chat_tasks(self.home.state), item, job["id"])
+        if not linked or linked["id"] != job["id"]:
+            # Explicitly copying an older, completed task is a draft choice.
+            self.thread_models[self.model_key] = selected
         self.checks.reset(job)
-        self.inherited = job["id"]
+        self.inherited = job["id"] if self.model_key not in self.thread_models else None
         desktop = job["pc"] and any(self.home.state["access"].values())
         self.mode.select("desktop" if desktop else "development")
         self.home.note("Queue settings copied for the next message" +
@@ -1261,23 +1359,9 @@ class ChatPage(QWidget):
             self.submitted = None
         self.silence.setVisible(bool(self.speaker.stopper))
         self.voice.setText("Voice •" if self.speaker.enabled else "Voice")
-        model_key = (profile, self.last_draft)
-        if self.model_key != model_key:
-            if self.model_key is not None:
-                self.thread_models[self.model_key] = self.picker.value()
-            initial = self.thread_models.get(model_key)
-            if not initial and not new_chat and chat["thread"] and self.model_key and self.model_key[0] == profile:
-                initial = self.picker.value()
-            self.picker.refresh(state, current, initial or dict(model="", effort=""))
-            self.model_key = model_key
-        else:
-            self.picker.refresh(state, current)
+        self.refresh_model(state, current, new_chat)
         self.picker.setEnabled(not busy)
         self.payment.setEnabled(not busy)
-        linked = chat_tasks(state)
-        self.queue_link.setVisible(bool(linked) and not busy)
-        self.queue_link.setText("Queue settings •" if any(j["id"]==self.inherited for j in linked)
-                                else "Queue settings")
         self.rules.setEnabled(not busy and not chat["loading"])
         self.new.setEnabled(not busy)
         self.chats.setEnabled(not busy)

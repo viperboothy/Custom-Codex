@@ -189,7 +189,7 @@ def stage(target, update=False):
         exe.parent.mkdir(exist_ok=True)
         info = dict(CFBundleName="Custom Codex", CFBundleDisplayName="Custom Codex",
                     CFBundleExecutable=exe.name, CFBundleIdentifier="local.customcodex.desktop",
-                    CFBundleVersion="3.0.5", CFBundleShortVersionString="3.0.5",
+                    CFBundleVersion="3.0.6", CFBundleShortVersionString="3.0.6",
                     CFBundlePackageType="APPL", CFBundleIconFile="CustomCodex.icns",
                     NSHighResolutionCapable=True, LSMinimumSystemVersion="13.0",
                     NSMicrophoneUsageDescription="Record a message only when you select Record in Chat.",

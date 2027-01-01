@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QBoxLayout, QButtonGroup, QCheckBox, QDialog, QFil
 from inventory import clean_text, indexed_rows, folder_project, project_roots
 from locations import HOME
 from model_ui import ModelPicker, TaskModel
+from models import SPEED_NAMES
 from queue_blocks import QueueTable, project_groups
 from task_panel import LimitChoice, TaskLimits
 import task_limits
@@ -489,6 +490,8 @@ class Composer(QWidget):
             self.change_thread()
         if browse:
             self.pick()
+        self.picker.refresh(self.home.state, self.mapping.get(self.thread.currentData()),
+                            dict(model="", effort=""))
         self.prompt.setFocus()
         return True
 
@@ -554,6 +557,7 @@ class Composer(QWidget):
             self.api_only.setChecked(False)
             self.project.select(FOLLOW)
             self.thread.select("")
+            self.picker.refresh(self.home.state, initial=dict(model="", effort=""))
             self.limits.clear()
             self.home.note("Queued   ·   " + title)
             self.home.queue.select_latest()
@@ -976,11 +980,16 @@ class QueuePage(QWidget):
         other = job["profile"] != self.home.state["settings"]["profile"]
         status = job["state"]
         self.model.setEnabled(not other and status != "Done")
-        choice = job.get("selectedModel", "")
-        if choice and job.get("effort"):
-            choice += " · " + job["effort"]
+        effective = dict(job, **job.get("nextSettings", {}))
+        choice = effective.get("selectedModel") or "Codex default"
+        if effective.get("effort"):
+            choice += " · " + effective["effort"]
+        choice += " · Speed " + SPEED_NAMES.get(effective.get("speed", ""), "Unavailable")
         self.model.setText("Next turn •" if job.get("nextSettings") else "Task settings…")
-        self.model.setToolTip("Change this task’s allowance or Codex model. " + (choice or "Automatic"))
+        tip = ("Next turn · " if job.get("nextSettings") else "Task · ") + choice
+        if job.get("confirmedSpeed"):
+            tip += "\nRunning now · " + SPEED_NAMES[job["confirmedSpeed"]]
+        self.model.setToolTip(tip)
         limits = task_limits.summary(job)
         self.limits.setText("Review limits…" if job.get("limitReason") else "Limits •" if limits else "Limits…")
         self.limits.setToolTip(limits or "Set Codex and API limits for this task")
@@ -1075,7 +1084,7 @@ class QueuePage(QWidget):
         job = self.selected
         if job and job.get("linkedChat"):
             self.home.open_chat(thread=job["linkedChat"])
-            self.home.chat.queue_options(job)
+            self.home.chat.queue_options(job, opening=True)
 
     def open_project_link(self):
         job = self.selected

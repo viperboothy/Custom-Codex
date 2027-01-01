@@ -1,27 +1,39 @@
-# Custom Codex desktop 3.0.5
+# Custom Codex desktop 3.0.6
 
 Custom Codex is an independent desktop client for local Codex projects. Send direct messages, track your allowance and continue queued work when usage returns. The Windows, macOS and Linux downloads include a native launcher, CPython, Qt and the Codex CLI.
 
-## [Download Custom Codex 3.0.5](https://github.com/viperboothy/Custom-Codex/releases/latest)
+## [Download Custom Codex 3.0.6](https://github.com/viperboothy/Custom-Codex/releases/latest)
 
-**[Windows x64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Windows-x64.zip)** is the usual choice for Intel and AMD PCs. If your PC has a Snapdragon or another ARM processor, choose **[Windows ARM64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Windows-arm64.zip)**.
+**[Windows x64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Windows-x64.zip)** is the usual choice for Intel and AMD PCs. If your PC has a Snapdragon or another ARM processor, choose **[Windows ARM64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Windows-arm64.zip)**.
 
 | Operating system | Intel or AMD (x64) | ARM64 |
 | --- | --- | --- |
-| Windows | [Windows x64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Windows-x64.zip) | [Windows ARM64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Windows-arm64.zip) |
-| macOS | [Intel Mac ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-macOS-x64.zip) | [Apple silicon ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-macOS-arm64.zip) |
-| Linux | [Linux x64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Linux-x64.tar.gz) | [Linux ARM64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Linux-arm64.tar.gz) |
+| Windows | [Windows x64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Windows-x64.zip) | [Windows ARM64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Windows-arm64.zip) |
+| macOS | [Intel Mac ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-macOS-x64.zip) | [Apple silicon ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-macOS-arm64.zip) |
+| Linux | [Linux x64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Linux-x64.tar.gz) | [Linux ARM64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Linux-arm64.tar.gz) |
 
 Extract the entire archive. On Windows, open **Custom Codex.exe**. On macOS, move **Custom Codex.app** to Applications. On Linux, open the **Custom Codex** executable. These preview builds lack operating system code signing. Your computer may warn or restrict opening them.
 
-On 3.0.3 or 3.0.4, choose **Updates → Check now**. Already on 3.0.1? [Download the signed update ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Update.zip) and follow the [update instructions](#application-updates). On 3.0.2, choose **GitHub Releases** and save `viperboothy/Custom-Codex` as the repository.
+On 3.0.3 through 3.0.5, choose **Updates → Check now**. Already on 3.0.1? [Download the signed update ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Update.zip) and follow the [update instructions](#application-updates). On 3.0.2, choose **GitHub Releases** and save `viperboothy/Custom-Codex` as the repository.
 
-[Release notes](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.5) · [Checksums](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/SHA256SUMS.txt) · [Third-party source archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.5/Custom-Codex-3.0.5-Qt-sources.zip)
+[Release notes](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.6) · [Checksums](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/SHA256SUMS.txt) · [Third-party source archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Qt-sources.zip)
 
 ![Example project dashboard with synthetic data](packaging/dashboard.png)
 
 
-## What changed in 3.0.5
+## What changed in 3.0.6
+
+**Choose Speed beside Model and Effort.** Use Chat, Queue → New task, Queue → Task settings or the new project wizard. Auto lets Codex choose and can preserve the previous speed of a resumed chat. Select Standard to turn off a faster mode. Fast and Ultrafast appear when the selected model and signed-in profile support them. Faster replies can use more allowance.
+
+**Linked chats show the task’s settings.** Opening a queued conversation from Projects, the Chat sidebar or Queue now shows the associated model, reasoning effort and speed when the task is identifiable. Draft changes stay in Chat. Use **Queue settings** to compare choices or copy a task’s options to the next message.
+
+**Change a running task on its next turn.** In Queue, select **Task settings → Save for next turn**. Work already under way keeps its current choices. The update leaves paid API settings, reserve and permissions unchanged.
+
+![Speed choices in Chat for a sample project and supported model](packaging/speed.png)
+
+[How speed works](#choose-a-model-reasoning-effort-and-speed) · [Compare Chat and Queue](packaging/linked-chat.png)
+
+## Project blocks in 3.0.5
 
 **Queue → Project blocks** groups tasks by their dashboard project. Click the project heading or press Space to fold it. Left and Right collapse and expand it. The heading still shows running tasks, **Up next** and **Needs me** within the current filter. Choose **Hide output** for more space. **Project blocks → Priority list** switches back to a single list. The view and folded projects are saved on this computer for your account.
 
@@ -174,7 +186,7 @@ With **Sync → Local apps** enabled, the visible chat also checks for replies s
 | Step away safely | **More → Pause after this turn** lets the current turn finish. **Pause now** interrupts it. Check for partial changes. Complete work stays complete. |
 | Reuse a command you trust | Review a command and choose **Remember for this run** or **Remember for this project**. Manage or revoke it in **Approvals → Saved commands**. |
 | Check memory or CPU | **Monitor → Resources**. Show processes by memory or CPU, or filter to this app and its children. Shared memory can be counted more than once. |
-| Compare task and message settings | **Queue → Open chat** copies compatible options. **Chat → Queue settings** lets you compare or reapply them. It leaves the draft unsent. |
+| Compare task and message settings | **Queue → Open chat** shows the task’s choices and protects unsent drafts. **Chat → Queue settings** lets you compare or reapply them. It leaves the draft unsent. |
 | Prepare a release | **Project health → Milestones** stores a milestone, shared folder instructions, release notes and your review of builds, tests, documentation and issues. |
 | Protect the queue | **Updates → Queue recovery** saves a verified local copy. Use **Update safely** when a signed update is available. |
 
@@ -204,11 +216,13 @@ The project wizard offers editable Website, Desktop application, Game and Existi
 
 Saved chats can also be organised under tracked folders and folders used by queue tasks. A folder from another connected profile can be tracked locally after you confirm the path. Assigning a saved chat changes its grouping. The original working folder, billing rule and profile remain in place.
 
-**Open chat** copies the model and effort, uses **Auto** to follow a folder rule or keeps an API-only task on paid access, and copies one-message browser and checkpoint choices. Desktop mode still needs active access. A queued conversation can remain read-only while the task owns it. Dependencies, automatic work, task budget, command grants for the run and payment approvals stay separate. Each open conversation keeps its own model selection.
+Chat follows the model, effort and speed for a linked task when it can identify one task in the same profile, folder and conversation. This works from the sidebar, Projects and Queue. If several waiting tasks share a conversation, choose one under **Chat → Queue settings**. Editing a choice in Chat gives that conversation its own draft settings. The queue task keeps its settings.
+
+**Queue → Open chat** also copies the folder allowance choice, browser and checkpoint options when there is no existing draft. **Chat → Queue settings → Copy to next message** lets you compare choices and deliberately apply them to a draft without sending it. A running task keeps control of its conversation until it stops. Desktop access, approvals, dependencies, automatic work and task limits stay separate.
 
 ## Open the app
 
-Open [the download page](dist/index.html) in a release folder. Choose the build for your processor. Extract the whole archive before launching it.
+Choose the build for your processor on the [3.0.6 release page](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.6). Extract the whole archive before launching it. If you already have the complete download folder, open `index.html` inside it for the offline guide.
 
 | Computer | Open | Requirements |
 | --- | --- | --- |
@@ -222,7 +236,7 @@ Use **Theme** at sign-in or **Settings → Appearance** for **Dark**, **Light** 
 
 [Light dashboard example](packaging/dashboard-light.png) · [Dark dashboard example](packaging/dashboard.png)
 
-**Use the full 3.0.5 download for the browser.** The smaller signed update adds the interface and other tools to compatible installations. It cannot install the rendering engine. Windows ARM64 uses an additional x64 browser helper and requires Windows 11 with x64 emulation for preview. The rest of that client runs natively. Browser verification needs a working Chromium sandbox and the system libraries used by Qt WebEngine.
+**Use the full 3.0.6 download for the browser.** The optional API credit reader remains at version 3.0.5. If it is already paired, keep it installed. The smaller signed update adds the interface and other tools to compatible installations. It cannot install the rendering engine. Windows ARM64 uses an additional x64 browser helper and requires Windows 11 with x64 emulation for preview. The rest of that client runs natively. Browser verification needs a working Chromium sandbox and the system libraries used by Qt WebEngine.
 
 ## Sign in and choose a profile
 
@@ -346,11 +360,21 @@ The selected text can include private information. The app excludes account logi
 
 Check the folder, model and message, then choose **Send with paid API**. If the window was in the background, use **Review request**. **Keep draft**, closing the confirmation or waiting 110 seconds leaves the message unsent. Reported costs can lag. One turn may send prior context and include several tool calls, so the cost can exceed a displayed balance or budget. The app rechecks eligibility before the prompt and requests fresh reporting after paid work. It never automatically resubmits a partial reply to the API.
 
-## Choose a model
+## Choose a model, reasoning effort and speed
 
 In **Chat** or the **Queue** task editor, open **Model** to see the visible text models reported by the [signed-in Codex profile](https://developers.openai.com/codex/app-server/). Choose a model to see its supported **Effort** levels. A higher level can use more time and allowance. Leaving the automatic option selected lets Codex use its normal settings. Use **Refresh** if the list changes.
 
-A queued task keeps its model through a restart. Choose **Task settings** to edit a waiting task or change the next turn of a running one. If Codex stops listing a selected model or confirms a different one, the app stops before sending the prompt.
+Use **Speed** beside **Effort** in Chat, New task, Task settings or the project wizard. Speed controls how quickly the model generates a reply. Effort controls how much reasoning it uses. Availability depends on the selected model and profile.
+
+| Speed | What happens |
+| --- | --- |
+| Auto | Leaves the choice to Codex. New chats use the profile setting. A resumed chat can remember its previous speed. |
+| Standard | Requests normal speed even if your profile uses a faster setting. |
+| Fast or Ultrafast | Shown only when supported by the selected model and profile. These choices can use more [Codex allowance](https://learn.chatgpt.com/docs/agent-configuration/speed). |
+
+Choosing a speed while the model is automatic selects the model shown in the menu and leaves reasoning effort on Auto. Selecting **Auto** for speed removes the override. To turn off a faster speed in an existing chat, choose **Standard**. Speed changes leave the profile configuration and paid API settings untouched.
+
+A queued task keeps its choices through a restart. Use **Queue → Task settings → Save for next turn** to change a running task. The turn in progress keeps its current choices. Chat shows the running speed when Codex confirms it. If the model or selected speed is unavailable, or Codex does not confirm the choice, the app stops before sending the prompt. Refresh the list and choose an available option.
 
 For paid Chat and Queue turns, open **API → Manage → Project key → Browse models…**. This optional [model list request](https://developers.openai.com/api/reference/resources/models/methods/list) uses the project key. Search the returned model IDs, choose **Use model**, then **Save**. The picker filters out common non-text models. You can still enter an ID by hand. A listing does not establish Codex compatibility, permission to run a model or available credit. API rates vary by model. Changing this selection affects future permitted API turns.
 
@@ -514,7 +538,7 @@ Save drafts before restarting. **Update and restart…** verifies a queue backup
 
 **Update safely…** can wait for the current turn to finish or pause it with confirmation. Review optional project checkpoints, select **Prepare update**, save unsent drafts and restart. The app verifies the queue and holds automatic dispatch for review on the next launch. Check other automatic work before enabling the queue. Paused tasks require **Run once**.
 
-**For the publisher** create a public GitHub Release with a numeric tag such as `v3.0.5`. Attach the matching signed `Custom-Codex-3.0.5-Update.zip` from the release folder. Each release needs its own higher three-part version. Use GitHub’s prerelease flag for preview builds and leave drafts unpublished. Do not rename a ZIP from an older build. Only the matching signed ZIP is installed. The app checks its size, GitHub’s SHA-256 digest when provided, the publisher signature, runtime compatibility and signed version. A missing or invalid package stops the update. Keep the private signing key off GitHub. This build does not publish a release or select a public repository for you.
+**For the publisher** create a public GitHub Release with a numeric tag such as `v3.0.6`. Attach the matching signed `Custom-Codex-3.0.6-Update.zip` from the release folder. Each release needs its own higher three-part version. Use GitHub’s prerelease flag for preview builds and leave drafts unpublished. Do not rename a ZIP from an older build. Only the matching signed ZIP is installed. The app checks its size, GitHub’s SHA-256 digest when provided, the publisher signature, runtime compatibility and signed version. A missing or invalid package stops the update. Keep the private signing key off GitHub. This build does not publish a release or select a public repository for you.
 
 **Queue recovery** stores up to three rotating pre-run copies and eight other verified copies per account, plus a pending update copy. Copies can include prompts, project settings, instructions, task links and activity. They stay in the local account data directory and are not encrypted. A restore saves the current queue first. Interrupted or restored tasks require review. Project files and Codex conversations must be backed up separately. A verified recovery copy can be offered after sign-in if the current queue is damaged.
 

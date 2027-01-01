@@ -14,7 +14,7 @@ import zipfile
 
 from dependencies import CODEX, TARGETS
 from notices import SOURCES
-from release import (OUTPUT, PREFIX, PRIVATE_NAMES, APP_FILES, EXTRAS, VERSION, filename,
+from release import (OUTPUT, PREFIX, PRIVATE_NAMES, APP_FILES, EXTRAS, VERSION, READER_VERSION, filename,
                      hash_file, validate_source)
 from stage import ROOT, app_folder, resources
 
@@ -188,11 +188,13 @@ def verify(target, compare):
     app = resources + "app/"
     assert f'VERSION = "{VERSION}"'.encode() in seen[app + "locations.py"][1]
     ext = json.loads(seen[app + "credit_manifest.json"][1])
-    assert ext["version"] == VERSION
+    assert ext["version"] == READER_VERSION
     assert ext["background"]["service_worker"] in names
     for entry in ext["content_scripts"]:
         for script in entry["js"]:
-            assert script in names and VERSION.encode() in seen[app + script][1]
+            assert script in names
+            metadata = [row.split() for row in seen[app + script][1].splitlines() if row.startswith(b"// @version ")]
+            assert metadata == [[b"//", b"@version", READER_VERSION.encode()]]
     print(f"{target} verified, {len(seen)} files and {len(links)} links", flush=True)
 
 

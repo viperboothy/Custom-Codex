@@ -9,7 +9,7 @@ import threading
 
 from locations import (BUNDLE, HOME, PROFILES, ROOT, VERSION, WINDOWS, child_options,
                        codex_executable, python_command)
-from models import validate_choice, visible_models
+from models import speed_id, valid_id, validate_choice, visible_models
 from chat_context import GUIDANCE, READ_ONLY, REFERENCE_RULE
 API_ENDPOINT = 'https://api.openai.com/v1'
 
@@ -40,6 +40,7 @@ class Codex:
         cmd = [str(codex_executable())]
         self.paid_model = paid_model
         self.run_model = None
+        self.run_speed = ""
         if paid_model:
             # Keep the normal profile's thread storage, but never write its login.
             overrides = {'cli_auth_credentials_store': 'ephemeral', 'forced_login_method': 'api',
@@ -192,6 +193,12 @@ class Codex:
     def models(self):
         return visible_models(self.pages('model/list', modelProvider='openai', includeHidden=False))
 
+    def model_defaults(self):
+        # Return only safe picker hints. Config may contain unrelated private settings.
+        config = self.call('config/read', {})['config']
+        model = config.get('model')
+        return dict(model=model if valid_id(model) else "", speed=speed_id(config.get('service_tier')))
+
     def threads(self, archived=False):
         records = self.pages('thread/list', sortKey='updated_at', modelProviders=[],
                              currentAccountOnly=True, archived=archived,
@@ -217,11 +224,14 @@ class Codex:
             opts['projectId'] = task['projectId']
         paid = getattr(self, 'paid_model', None)
         selected = task.get('selectedModel') if not paid else None
+        speed = task.get('speed', '') if not paid else ''
         if paid:
             opts.update(model=self.paid_model, modelProvider='openai', serviceTier='default')
-        elif selected:
-            validate_choice(self.models(), selected, task.get('effort'))
+        elif selected or speed:
+            validate_choice(self.models(), selected, task.get('effort'), speed)
             opts.update(model=selected, modelProvider='openai')
+            if speed:
+                opts['serviceTier'] = speed
             if not task['thread']:
                 opts['allowProviderModelFallback'] = False
         elif task.get('direct'):
@@ -267,6 +277,9 @@ class Codex:
         self.run_model = response.get('model')
         if selected and (self.run_model != selected or response.get('modelProvider') != 'openai'):
             raise RpcError('Codex did not confirm the chosen model. Choose another model. No prompt was sent.')
+        self.run_speed = "" if paid else speed_id(response.get('serviceTier'))
+        if speed and self.run_speed != speed:
+            raise RpcError('Codex did not confirm the chosen speed. Refresh or choose another speed. No prompt was sent.')
         if getattr(self, 'paid_model', None) and (response.get('modelProvider') != 'openai'
                                               or self.run_model != self.paid_model):
             raise RpcError('The paid model or provider changed. Check API settings.')

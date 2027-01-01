@@ -71,7 +71,8 @@ with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_val
                             project=str(i), turn="interrupted" if i == 3 else "completed", reply="Updates saved."))
         ws.set_project(profile, path, ("High", "High", "Normal", "Normal", "Low", "Low", "Low")[i],
                        ("never", "empty", "reserve", "never", "never", "api_only", "never")[i])
-    models = visible_models([dict(model="gpt-6.2-sol", displayName="GPT-6.2-Sol", defaultReasoningEffort="medium",
+    models = visible_models([dict(model="gpt-6.2-sol", displayName="GPT-6.2-Sol", isDefault=True, defaultReasoningEffort="medium",
+                                  serviceTiers=[dict(id="priority"), dict(id="ultrafast")],
                                   supportedReasoningEfforts=[dict(reasoningEffort=e) for e in ("low","medium","high")])])
     ws.catalog[profile].update(projects=projects, threads=threads, loading=False, models=models)
     ws.threads = threads
@@ -99,7 +100,7 @@ with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_val
                    startAllowance=54, milestone="2.0 RC1", actionCount=7, testCommand="python3 -m unittest",
                    turnFiles={"export_dialog.py": "Edited", "tests/test_export.py": "Added"},
                    continuous=profile+"/project/0", approved=ws.settings["checklists"][profile+"/project/0"],
-                   selectedModel="gpt-6.2-sol", effort="medium")
+                   selectedModel="gpt-6.2-sol", effort="medium", speed="priority")
     ws.active = w.Run(ws, current)
     ws.active.turn = "demo-turn"
     ws.active.chat_rows = [("You", "Check the export dialog with large files. Keep the keyboard controls working."),
@@ -221,6 +222,7 @@ with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_val
     win.tick()
     win.hosted.go(3)
     win.hosted.chat.picker.model.select("gpt-6.2-sol")
+    win.hosted.chat.picker.speed.select("priority")
     win.hosted.chat.prompt.setPlainText("Can you also check what happens with a large file?")
     capture("chat")
     import updates

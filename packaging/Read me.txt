@@ -1,4 +1,4 @@
-Custom Codex 3.0.5  |  Desktop preview
+Custom Codex 3.0.6  |  Desktop preview
 
 Open the app
   • Windows. Extract the complete ZIP, then open Custom Codex.exe.
@@ -10,7 +10,21 @@ Codex installation is needed for the main window. Use your own OS account.
 These are unsigned preview builds. Your OS or administrator may restrict
 opening unsigned software. No administrative access is required by the launcher.
 
-New in 3.0.5
+New in 3.0.6
+  • Choose Speed beside Model and Effort in Chat, New task, Task
+    settings or the new project wizard. Auto follows Codex and can
+    keep the last speed of an existing chat. Choose Standard to turn
+    off a faster mode. Fast and Ultrafast depend on the model and
+    account. Faster modes can use more of your Codex allowance.
+  • Linked chats show the task's model, effort and speed when you
+    open them from Projects, Chat or Queue. Edit the draft separately
+    or use Queue settings to compare and copy choices.
+  • For active work, use Queue > Task settings > Save for next turn.
+    The current turn keeps its settings. Paid API rules are unchanged.
+  • The optional browser credit reader stays on version 3.0.5.
+    You can keep using your existing connection.
+
+Project blocks in 3.0.5
   • Queue groups tasks in project blocks. Click a heading or use
     Space, Left and Right to collapse or expand a project. Use the
     Project blocks menu to fold all visible projects or switch to
@@ -105,9 +119,9 @@ Quick tour of 3.0
   • Click Running to jump to the current task. Queue > Task settings
     lets you save changes for its next turn. Choose More > Pause after
     this turn for a clean break. Pause now can leave partial changes.
-  • Queue > Open chat copies the task's model, effort, compatible
-    allowance and one-message checks. Chat > Queue settings compares
-    them and can reapply them. It leaves your draft unsent.
+  • Queue > Open chat protects an existing draft. In Chat, choose
+    Queue settings to compare the task and message settings. Copying
+    them leaves your draft unsent.
   • Review an eligible outside-sandbox command. Allow once is the
     default. You can remember that exact command, location and access
     for this run or project. Scripts may change. Only remember trusted
@@ -132,7 +146,7 @@ Choose Dark, Light or Follow system. Dark is the default. The app saves
 your choice on this computer, including for its browser controls.
 
 Check a website
-Use the complete 3.0.5 download to get the browser engine. The small
+Use the complete 3.0.6 download to get the browser engine. The small
 signed update cannot install it. On Windows ARM64, preview requires
 Windows 11 with x64 emulation. The browser needs a working sandbox.
 
@@ -207,7 +221,7 @@ unsent draft. Review the confirmation for linked finished or failed
 tasks and their activity. Finish or remove pending work in Queue first.
 Cancel is the default. Neither deletion can be undone.
 
-Choose a model
+Choose a model, effort and speed
 Use Model in Chat or Queue to choose from the signed-in Codex profile.
 Effort lists the selected model's reasoning options. Refresh updates
 the list. Automatic mode leaves the choice to Codex. Each queued task
@@ -338,7 +352,7 @@ Forgetting the folder and deleting chats keep existing encrypted copies.
 
 Application updates
 Open Updates in the footer. In 3.0.1 and earlier, use the
-folder containing the signed ZIP to upgrade to 3.0.5. Leave the
+folder containing the signed ZIP to upgrade to 3.0.6. Leave the
 ZIP intact. Use a full download for a runtime change.
 
 In 3.0.2, choose Local folder or GitHub Releases. For GitHub, enter the

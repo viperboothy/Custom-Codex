@@ -8,6 +8,7 @@ from check_controls import CheckOptions
 import task_control as control
 import task_limits
 from routing import PRIORITIES, PAID_RULES, project_rule, task_payment
+from models import task_selection
 from ui_parts import (Combo, Dialog, button, clipped, col, label, line, message, panel, row, scroller, text_area)
 
 
@@ -225,7 +226,7 @@ class TaskPanel:
         body.addWidget(dialog.billing)
         dialog.picker = model()
         current = next((t for t in state["threads"] if t["id"] == j.get("thread")), None)
-        dialog.picker.refresh(state, current, dict(model=j.get("selectedModel",""),effort=j.get("effort","")))
+        dialog.picker.refresh(state, current, task_selection(j))
         body.addWidget(dialog.picker)
         dialog.payment.currentIndexChanged.connect(dialog.update_payment)
         dialog.update_payment()

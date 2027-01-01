@@ -99,6 +99,7 @@ class ProjectPlan:
     limitPercent: int = 0
     limitTokens: int = 0
     limitUSD: float = 0
+    speed: str = ""
 
     def validate(self, ws, expected, *, created=False):
         if (
@@ -149,7 +150,7 @@ class ProjectPlan:
             if not 1 <= len(self.prompt.strip()) <= 30000 or "\x00" in self.prompt:
                 raise ValueError("Enter a queue task of up to 30,000 characters.")
             if self.fallback != "api_only":
-                ws.model_choice(self.model, self.effort)
+                ws.model_choice(self.model, self.effort, self.speed)
         return steps
 
 
@@ -181,6 +182,7 @@ def _publish(ws, plan, data, expected):
                     pc=False, webCheck=plan.webCheck, checkpoint=plan.checkpoint,
                     model=plan.model,
                     effort=plan.effort,
+                    speed=plan.speed,
                     payment="project",
                     continuous=key if plan.queue == "continuous" else None,
                     approved=steps,

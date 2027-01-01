@@ -22,7 +22,7 @@ from attachments import validate as check_attachments
 from chat_context import READ_ONLY, direct_mode, library, memory_context, visible_prompt
 from chat_sync import ChatSync
 from locations import LINUX, STATE, WINDOWS, atomic_json, child_options, python_command
-from models import valid_id, validate_choice, turn_params
+from models import SPEED_NAMES, speed_id, valid_id, validate_choice, turn_params
 import inventory
 import approval_policy as approvals
 import task_control
@@ -320,6 +320,10 @@ class Workspace:
             report['estimate'] = credit_estimate(entry, report, now) if can_estimate else None
             jobs, upcoming = [], ""
             streams = {r.job["id"]: getattr(r, "live", "") for r in self.runs if not r.job.get("direct")}
+            # Confirmation belongs to the current turn only. Do not persist it as a user preference.
+            speeds = {r.job["id"]: speed_id(getattr(getattr(r, "client", None), "run_speed", ""))
+                      for r in self.runs if not r.job.get("direct") and getattr(r, "turn", None)
+                      and getattr(r, "source", None) == "codex"}
             for job in ordered(self.jobs, self.settings):
                 route = self.route(job, report)
                 wait = queue_policy.waiting(self, job, route, report, now)
@@ -335,6 +339,7 @@ class Workspace:
                     elif not wait and upcoming != job["id"]:
                         wait = "Waiting for earlier tasks"
                 jobs.append(dict(deepcopy(job), chatHold=self.chat_hold(job), waitReason=wait,
+                                 confirmedSpeed=speeds.get(job["id"], ""),
                                  needsMe=queue_policy.needs_me(job),
                                  rule=dict(project_rule(self.settings, job['profile'], job['folder']),
                                            priority=priority_of(job, self.settings)),
@@ -807,10 +812,13 @@ class Workspace:
         return (folder.is_dir() and not folder.is_symlink() and not folder.parent.is_symlink()
                 and folder.resolve() == folder)
 
-    def model_choice(self, model, effort):
+    def model_choice(self, model, effort, speed=''):
         models = self.catalog.get(self.settings['profile'], {}).get('models', {})
-        validate_choice(models, model, effort)
-        return dict(selectedModel=model, effort=effort) if model else {}
+        validate_choice(models, model, effort, speed)
+        choice = dict(selectedModel=model, effort=effort) if model else {}
+        if speed:
+            choice['speed'] = speed
+        return choice
 
     def chat_folder(self, ident):
         with self.lock:
@@ -827,7 +835,7 @@ class Workspace:
             return self.chat.folder
 
     def send_message(self, ident, text, pc=False, model='', effort='', payment='codex', *,
-                     mode=None, attachments=(), imported='', webCheck='', checkpoint=False):
+                     speed='', mode=None, attachments=(), imported='', webCheck='', checkpoint=False):
         """A single foreground turn. Never enable, enqueue or resume background work here."""
         with self.lock:
             if self.maintenance:
@@ -844,7 +852,7 @@ class Workspace:
                 imported = self.chat.origin.excerpt()
             if not isinstance(imported, str) or len(imported) > 80000:
                 raise ValueError('Choose a shorter conversation excerpt.')
-            choice = {} if payment in DIRECT_PAID else self.model_choice(model, effort)
+            choice = {} if payment in DIRECT_PAID else self.model_choice(model, effort, speed)
             folder = self.chat_folder(ident)
             checks = run_checks.options(webCheck, checkpoint)
             if (webCheck or checkpoint) and (mode in READ_ONLY or folder == self.scratch()):
@@ -971,7 +979,7 @@ class Workspace:
         fallback = data.get('fallback', current)
         self.validate_task_payment(payment, fallback)
         choice = {} if 'api_only' in (payment, fallback) else self.model_choice(
-            data.get('model', ''), data.get('effort', ''))
+            data.get('model', ''), data.get('effort', ''), data.get('speed', ''))
         thread = data.get('thread') or ''
         if thread:
             if self.chat.busy and self.chat.thread == thread:
@@ -1278,12 +1286,14 @@ class Workspace:
                     if payment != previous:
                         self.validate_task_payment(payment, current)
                     if 'api_only' not in (payment, current):
-                        choice = self.model_choice(data['model'], data['effort'])
+                        choice = self.model_choice(data['model'], data['effort'], data.get('speed', ''))
                         job.pop('selectedModel', None)
                         job.pop('effort', None)
+                        job.pop('speed', None)
                         job.update(choice)
                         self.record(job, 'Codex model', (data['model'] or 'Automatic') +
-                                    (' · ' + data['effort'] if data['effort'] else ''))
+                                    (' · ' + data['effort'] if data['effort'] else '') +
+                                    (' · ' + SPEED_NAMES[choice['speed']] if choice.get('speed') else ''))
                     if any(job.get(k, "" if k=="webCheck" else False)!=v for k,v in checks.items()):
                         if job.get("webCheck") != checks["webCheck"]:
                             for name in ("webReport", "webFailed", "fixPending", "fixes"):
@@ -1611,6 +1621,8 @@ class Workspace:
                 description += ' · ' + job['selectedModel']
                 if job.get('effort'):
                     description += ' · ' + job['effort']
+                if job.get('speed'):
+                    description += ' · ' + SPEED_NAMES.get(job['speed'], 'Unavailable speed')
             self.record(job, action, description + ' · ' + job['folder'], source == 'api')
             self.start_run(Run(self, job, source))
         self.poll_active()

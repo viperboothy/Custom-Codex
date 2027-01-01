@@ -1,9 +1,10 @@
-"""Shared native model and effort selectors for included Codex work."""
-from PySide6.QtWidgets import QWidget
+"""Shared native model, reasoning and speed controls for included Codex work."""
+from PySide6.QtWidgets import QGridLayout, QWidget
 
+from models import SPEED_NAMES
 from routing import FALLBACKS, PAID_RULES, checklist_billing, project_rule, task_payment
 from settings_ui import confirm_task_api
-from ui_parts import Combo, Dialog, label, layout, message
+from ui_parts import Combo, Dialog, label, message
 
 
 def effort_title(level):
@@ -15,26 +16,42 @@ class ModelPicker(QWidget):
         super().__init__()
         self.profile, self.last = None, None
         self.models = {}
+        self.defaults = {}
+        self.auto_model = ""
+        self.resuming = False
         self.model = Combo("Codex model")
         self.effort = Combo("Reasoning effort")
+        self.speed = Combo("Codex speed")
         self.model.currentIndexChanged.connect(self.choose_model)
-        controls = layout(self, gap=6)
-        controls.addWidget(label("Model", "subhead"))
-        controls.addWidget(self.model, 3)
-        controls.addWidget(label("Effort", "subhead"))
-        controls.addWidget(self.effort, 2)
+        self.speed.currentIndexChanged.connect(self.choose_speed)
+        controls = QGridLayout(self)
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setVerticalSpacing(3)
+        controls.setHorizontalSpacing(8)
+        for i, (name, picker, weight) in enumerate((
+                ("Model", self.model, 8), ("Effort", self.effort, 5), ("Speed", self.speed, 5))):
+            heading = label(name, "subhead")
+            heading.setBuddy(picker)
+            controls.addWidget(heading, 0, i)
+            controls.addWidget(picker, 1, i)
+            controls.setColumnStretch(i, weight)
 
     def refresh(self, state, thread=None, initial=None):
         profile = state["settings"]["profile"]
         catalog = state["catalog"].get(profile, {})
         models = catalog.get("models", {})
+        defaults = catalog.get("modelDefaults", {})
         current = (thread or {}).get("model", "")
-        key = (profile, models, current, bool(thread), state["scanning"])
+        key = (profile, models, current, bool(thread), state["scanning"], defaults)
         if key == self.last and initial is None:
             return
         self.last = key
         selected = initial or (self.value() if self.profile == profile else {})
         self.profile, self.models = profile, models
+        self.defaults = defaults
+        self.resuming = bool(thread)
+        self.auto_model = current if thread else (defaults.get("model") or
+                          next((k for k, v in models.items() if v.get("recommended")), ""))
         auto = "Use chat model" if thread else "Codex default"
         if current:
             auto = current + " · Auto"
@@ -51,10 +68,48 @@ class ModelPicker(QWidget):
             values.append((model, "Unavailable · " + model, "Refresh or choose another model."))
         self.model.fill(values, model)
         self.fill_efforts(selected.get("effort", ""))
+        self.fill_speeds(selected.get("speed", ""))
 
     def choose_model(self, *_):
         model = self.models.get(self.model.currentData(), {})
         self.fill_efforts(model.get("default", ""))
+        self.fill_speeds((self.speed.currentData() or "") if self.model.currentData() else "")
+
+    def fill_speeds(self, current):
+        model = self.model.currentData() or self.auto_model
+        info = self.models.get(model, {})
+        available = info.get("speeds", {})
+        profile = self.defaults.get("speed")
+        title = "Auto"
+        tip = "Follow the Codex profile setting."
+        if self.resuming:
+            tip = "Keep the speed remembered by this chat. Standard turns off faster modes."
+        elif profile in available:
+            title += " · " + SPEED_NAMES[profile]
+            tip = "Use the profile setting. " + available[profile]
+        if not available:
+            tip = "Choose a supported model or refresh the project list."
+        note = ("Selects " + info["name"] + ". " if available and not self.model.currentData() else "")
+        values = [("", title, tip)]
+        for speed, description in available.items():
+            if speed in SPEED_NAMES and speed:
+                values.append((speed, SPEED_NAMES[speed], note + description))
+        if current and current not in available:
+            values.append((current, "Unavailable", "Choose Auto or a speed offered for this model."))
+        self.speed.fill(values, current)
+        self.speed.setEnabled(bool(available or current))
+
+    def choose_speed(self, *_):
+        # Bind a non-default choice to the exact model whose capabilities we showed.
+        # A speed choice alone must not silently change the reasoning level.
+        if self.speed.currentData() and not self.model.currentData() and self.auto_model in self.models:
+            blocked = self.model.blockSignals(True)
+            self.model.select(self.auto_model)
+            self.model.blockSignals(blocked)
+            self.model.sync_tip()
+            self.fill_efforts("")
+        if self.speed.currentData() is not None:
+            self.fill_speeds(self.speed.currentData())
 
     def fill_efforts(self, current):
         info = self.models.get(self.model.currentData(), {})
@@ -67,7 +122,10 @@ class ModelPicker(QWidget):
         self.effort.setEnabled(bool(info.get("efforts")))
 
     def value(self):
-        return dict(model=self.model.currentData() or "", effort=self.effort.currentData() or "")
+        choice = dict(model=self.model.currentData() or "", effort=self.effort.currentData() or "")
+        if self.speed.currentData():
+            choice["speed"] = self.speed.currentData()
+        return choice
 
 
 class TaskModel(Dialog):
@@ -110,5 +168,7 @@ class TaskModel(Dialog):
         extra = self.controls.value()
         if not self.controls.confirm(extra):
             return False
+        choice = self.picker.value()
+        choice.setdefault("speed", "")  # Returning to Auto clears even a staged override.
         self.parent().ws.change(dict(op="configure", id=self.job_id, payment=mode,
-                                     expectedRule=self.fallback, **self.checks.value(), **self.picker.value(), **extra))
+                                     expectedRule=self.fallback, **self.checks.value(), **choice, **extra))

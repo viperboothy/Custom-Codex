@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QCheckBox, QFileDialog, QProgressBar, QSizePolicy,
 from chat_tools_ui import TaskDialog
 from locations import HOME
 from model_ui import ModelPicker
+from models import SPEED_NAMES
 from task_panel import LimitChoice
 import task_limits
 from project_setup import ProjectPlan, create_project, destination, review_state, steps_from_text
@@ -306,6 +307,7 @@ class ProjectWizard(TaskDialog):
             if plan.fallback != "api_only":
                 lines.append(
                     "Codex   ·   " + (plan.model or "Default") + ("  /  " + plan.effort if plan.effort else "")
+                    + "  /  " + SPEED_NAMES[plan.speed] + " speed"
                 )
             lines.append(prompt)
         if plan.fallback != "never":

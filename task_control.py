@@ -100,11 +100,17 @@ def check(ws, job, data):
         if not (mode == "legacy" and task_payment(job) == "legacy"):
             ws.validate_task_payment(mode, rule)
         result["payment"] = mode
-    if "model" in data or "effort" in data:
+    if any(k in data for k in ("model", "effort", "speed")):
         mode = result.get("payment", task_payment(effective))
         if "api_only" not in (mode, rule):
-            selected = ws.model_choice(data.get("model", ""), data.get("effort", ""))
+            model = data.get("model", effective.get("selectedModel", ""))
+            same = model == effective.get("selectedModel", "")
+            effort = data.get("effort", effective.get("effort", "") if same else "")
+            speed = data.get("speed", effective.get("speed", "") if same else "")
+            selected = ws.model_choice(model, effort, speed)
             result.update(selectedModel=selected.get("selectedModel", ""), effort=selected.get("effort", ""))
+            if speed or job.get("speed") or effective.get("speed"):
+                result["speed"] = speed
     if "webCheck" in data or "checkpoint" in data:
         checks = run_checks.options(data.get("webCheck", effective.get("webCheck", "")),
                                     data.get("checkpoint", effective.get("checkpoint", False)))
@@ -162,7 +168,7 @@ def apply(job, changes):
         for key in ("testFailed", "testResult", "testRepairs", "testRepairPending"):
             job.pop(key, None)
     job.update(changes)
-    for key in ("continuous", "approved", "selectedModel", "effort", "approvalPolicy", "dependsOn",
+    for key in ("continuous", "approved", "selectedModel", "effort", "speed", "approvalPolicy", "dependsOn",
                 "instructions", "taskPriority", "testCommand", "milestone"):
         if not job.get(key):
             job.pop(key, None)
@@ -228,7 +234,7 @@ def operate(ws, job, data):
     elif op == "duplicate":
         copy = ws.prepare_job(dict(profile=job["profile"], title=("Copy of " + job["title"])[:90],
             folder=job["folder"], prompt=job["prompt"], auto=False, pc=False,
-            model=job.get("selectedModel", ""), effort=job.get("effort", ""),
+            model=job.get("selectedModel", ""), effort=job.get("effort", ""), speed=job.get("speed", ""),
             payment="project", checkpoint=bool(job.get("checkpoint")), webCheck=job.get("webCheck","")))
         for key in ("milestone",*task_limits.FIELDS,"taskPriority","testCommand","projectId","queueProject","reportEnabled"):
             if key in job:
