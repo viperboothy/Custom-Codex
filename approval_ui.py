@@ -132,8 +132,8 @@ class ApprovalCentre(Dialog):
         with self.ws.lock:
             self.requests = [p["public"] for p in self.ws.approvals.values() if not p["ready"].is_set()]
             rules = list(self.ws.settings.get("commandPermissions", {}).values())
-            if self.ws.active:
-                rules.extend(self.ws.active.command_rules.values())
+            for run in self.ws.runs:
+                rules.extend(run.command_rules.values())
             rules = [dict(r) for r in rules if r["profile"] == self.profile]
             history = [v for v in self.ws.settings.get("approvalHistory", []) if v["profile"] == self.profile]
         self.summary.setText(f"{len(self.requests)} pending    ·    {len(rules)} remembered")

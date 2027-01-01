@@ -32,7 +32,7 @@ QPushButton, QToolButton {
 }
 QPushButton:hover, QToolButton:hover { background: #2a3a4c; border-color: #53677d; }
 QPushButton:pressed { background: #141e2b; }
-QPushButton:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus, QPlainTextEdit:focus,
+QPushButton:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTimeEdit:focus, QLineEdit:focus, QPlainTextEdit:focus,
 QComboBox:focus, QTableView:focus, QListWidget:focus { border: 1px solid #68cfbd; }
 QPushButton#primary { background: #76e4bf; border-color: #76e4bf; color: #0b2620; font-weight: 650; }
 QPushButton#primary:hover { background: #9ef5d6; }
@@ -51,7 +51,7 @@ QPushButton#nav:checked { background: #1c3735; color: #84eccb; border-color: #2b
 QPushButton#nav:focus, QPushButton#quiet:focus { border-color: #68cfbd; }
 QPushButton:disabled, QPushButton#primary:disabled, QPushButton#link:disabled, QPushButton#remove:disabled, QPushButton#danger:disabled {
     color: #778899; background: #1b2431; border-color: #293341; }
-QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit {
     background: #101720; border: 1px solid #304054; border-radius: 7px; padding: 6px 9px;
     min-height: 18px; color: #e3ecf5;
 }
@@ -74,16 +74,16 @@ QMenu::item:checked { background: #203539; color: #81e8cb; }
 QMenu::item:selected { background: #284741; color: #a0ffe4; }
 QMenu::item:disabled { color: #a7b9cf; }
 QMenu::separator { height: 1px; background: #34475d; margin: 5px 9px; }
-QSpinBox, QDoubleSpinBox { padding-right: 26px; }
-QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button {
+QSpinBox, QDoubleSpinBox, QTimeEdit { padding-right: 26px; }
+QSpinBox::up-button, QDoubleSpinBox::up-button, QTimeEdit::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button, QTimeEdit::down-button {
     subcontrol-origin: border; width: 25px; border-left: 1px solid #304054; background-color: #1c2938;
 }
-QSpinBox::up-button, QDoubleSpinBox::up-button { subcontrol-position: top right; border-top-right-radius: 6px; }
-QSpinBox::down-button, QDoubleSpinBox::down-button { subcontrol-position: bottom right; border-bottom-right-radius: 6px; }
-QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image: url(chevron-up.svg); width: 13px; height: 13px; }
-QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image: url(chevron.svg); width: 13px; height: 13px; }
-QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
-QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background-color: #314458; }
+QSpinBox::up-button, QDoubleSpinBox::up-button, QTimeEdit::up-button { subcontrol-position: top right; border-top-right-radius: 6px; }
+QSpinBox::down-button, QDoubleSpinBox::down-button, QTimeEdit::down-button { subcontrol-position: bottom right; border-bottom-right-radius: 6px; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow, QTimeEdit::up-arrow { image: url(chevron-up.svg); width: 13px; height: 13px; }
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QTimeEdit::down-arrow { image: url(chevron.svg); width: 13px; height: 13px; }
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QTimeEdit::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover, QTimeEdit::down-button:hover { background-color: #314458; }
 QScrollArea { border: none; }
 QTableView, QListWidget { background: #141d28; border: 1px solid #2a3747; border-radius: 9px;
     outline: none; gridline-color: #293544; selection-color: #ebfff7; selection-background-color: #213b3d; }

@@ -135,6 +135,7 @@ class Meter:
         self.last_total = None
         self.valid = True
         self.seen = False
+        self.settled = False
         self.day = None
         self.price = None
 
@@ -142,7 +143,8 @@ class Meter:
         row = self.ws.settings.setdefault("folderUsage", {}).setdefault(key(self.job), {})
         self.price = pricing(row, self.model)
         days = row.setdefault("days", {})
-        self.day = days.setdefault(date(), dict(turns=0, micros=0, unknown=0))
+        self.date_key = date()
+        self.day = days.setdefault(self.date_key, dict(turns=0, micros=0, unknown=0))
         self.day["unknown"] += 1
         self.day["turns"] += 1
         if not self.job.get("direct"):
@@ -171,10 +173,17 @@ class Meter:
             self.last_total = total
             cost = sum(n * Decimal(str(r)) for n, r in zip((inputs - cached, cached, outputs), self.price))
             micros = int(cost.to_integral_value(rounding=ROUND_CEILING))
+            # Adding a task or assigning a project can atomically replace
+            # settings while this request runs. Always debit the live ledger.
+            self.day = account(self.ws.settings, self.job)["days"][self.date_key]
             self.day["micros"] += micros
             if not self.job.get("direct"):
                 self.job["spentMicros"] = self.job.get("spentMicros", 0) + micros
                 self.job["turnSpent"] = self.job.get("turnSpent", 0) + micros
+                from queue_policy import ledger, enforce
+                row = ledger(self.ws.settings)
+                row["spentMicros"] = row.get("spentMicros", 0) + micros
+                enforce(self.ws)
             self.seen = True
             self.ws.save()
         except (ArithmeticError, KeyError, TypeError, ValueError):
@@ -182,8 +191,10 @@ class Meter:
 
     def finish(self, completed):
         if self.day and self.seen and self.valid and completed:
+            self.day = account(self.ws.settings, self.job)["days"][self.date_key]
             self.day["unknown"] = max(0, self.day["unknown"] - 1)
             if not self.job.get("direct"):
                 self.job["unpricedTurns"] = max(0, self.job.get("unpricedTurns", 0) - 1)
             self.ws.save()
+            self.settled = True
         self.day = None

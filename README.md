@@ -1,32 +1,68 @@
-# Custom Codex desktop 3.0.3
+# Custom Codex desktop 3.0.4
 
 Custom Codex is an independent desktop client for local Codex projects. Send direct messages, track your allowance and continue queued work when usage returns. The Windows, macOS and Linux downloads include a native launcher, CPython, Qt and the Codex CLI.
 
-## [Download Custom Codex 3.0.3](https://github.com/viperboothy/Custom-Codex/releases/latest)
+## [Download Custom Codex 3.0.4](https://github.com/viperboothy/Custom-Codex/releases/latest)
 
-**[Windows x64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-Windows-x64.zip)** is the usual choice for Intel and AMD PCs. If your PC has a Snapdragon or another ARM processor, choose **[Windows ARM64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-Windows-arm64.zip)**.
+**[Windows x64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Windows-x64.zip)** is the usual choice for Intel and AMD PCs. If your PC has a Snapdragon or another ARM processor, choose **[Windows ARM64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Windows-arm64.zip)**.
 
 | Operating system | Intel or AMD (x64) | ARM64 |
 | --- | --- | --- |
-| Windows | [Windows x64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-Windows-x64.zip) | [Windows ARM64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-Windows-arm64.zip) |
-| macOS | [Intel Mac ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-macOS-x64.zip) | [Apple silicon ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-macOS-arm64.zip) |
-| Linux | [Linux x64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-Linux-x64.tar.gz) | [Linux ARM64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-Linux-arm64.tar.gz) |
+| Windows | [Windows x64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Windows-x64.zip) | [Windows ARM64 ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Windows-arm64.zip) |
+| macOS | [Intel Mac ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-macOS-x64.zip) | [Apple silicon ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-macOS-arm64.zip) |
+| Linux | [Linux x64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Linux-x64.tar.gz) | [Linux ARM64 archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Linux-arm64.tar.gz) |
 
 Extract the entire archive. On Windows, open **Custom Codex.exe**. On macOS, move **Custom Codex.app** to Applications. On Linux, open the **Custom Codex** executable. These preview builds lack operating system code signing. Your computer may warn or restrict opening them.
 
-Already on 3.0.1? [Download the signed update ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-Update.zip) and follow the [update instructions](#application-updates). On 3.0.2, choose **GitHub Releases** and save `viperboothy/Custom-Codex` as the repository.
+On 3.0.3, choose **Updates → Check now**. Already on 3.0.1? [Download the signed update ZIP](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Update.zip) and follow the [update instructions](#application-updates). On 3.0.2, choose **GitHub Releases** and save `viperboothy/Custom-Codex` as the repository.
 
-[Release notes](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.3) · [Checksums](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/SHA256SUMS.txt) · [Third-party source archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.3/Custom-Codex-3.0.3-Qt-sources.zip)
+[Release notes](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.4) · [Checksums](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/SHA256SUMS.txt) · [Third-party source archive](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.4/Custom-Codex-3.0.4-Qt-sources.zip)
 
 ![Example project dashboard with synthetic data](packaging/dashboard.png)
 
 
-## What changed in 3.0.3
+## What changed in 3.0.4
+
+**Queue** now uses the full window for tasks and output. Choose **New task** to open the editor. You can also start from a project or a chat’s menu. Closing the editor keeps the draft in this window until you change profiles or quit. Sending the task clears it.
+
+| Control | How it works |
+| --- | --- |
+| **Max running** | Starts at **1**. Choose up to 8 independent queue tasks. Lowering the number lets current turns finish. |
+| **Up next** | Shows the highest-priority eligible task. Select it to see the job and its wait reason. Order can change as resources become available. |
+| **In queue** | Running tasks and pending work with Auto or a requested Run once. Select the running count to cycle through live output. |
+| **Needs me** | Find approvals, manual starts, paused tasks and review results. A running task waiting for approval appears in both views. |
+| **Pause after current tasks** | Stops new starts immediately. Active turns can finish, including the current checklist step. Choose **Enable queue** to start accepting work again. |
+| **Schedule and limits** | Set quiet hours and shared daily Codex and API limits. All are off by default. |
+| **All tasks** | Browse every task, including completed and locked work. |
+
+[Queue example](packaging/queue.png) · [New task](packaging/new-task.png) · [Quiet hours and daily limits](packaging/schedule.png)
+
+### Queue order and manual checks
+
+The scheduler fills open slots in High, Normal, Low order. Click a task’s **Priority** to override its folder or choose **Follow folder**. Use the arrows for ties. A blocked task keeps its place while eligible work can run. When a worker finishes, the app refreshes allowance and rechecks dependencies and permissions. **Enable auto** on a pending task lets it wait and run automatically. A paused task still needs a manual start.
+
+Turns sharing a chat, a checklist or overlapping working folders wait for one another. Two desktop tool tasks also take turns. A per-task Codex percentage limit needs a separate reading. A shared daily API cap or an account spending limit schedules paid work one turn at a time. Use separate folders only for independent work. A build server, device or database shared by different folders can still cause conflicts.
+
+For a hardware check or an owner decision, pause the task and choose **More → Lock for manual review**. This blocks both Auto and Run once, including paid runs. **Release manual hold** leaves it paused. A locked entry does not send a request, perform the test or grant approval. Use **Approvals** for pending requests. Always check the task name and details.
+
+### A daily queue budget
+
+**Queue → Schedule and limits** uses the computer’s local time. Quiet hours can cross midnight. They delay Auto and Run once while allowing existing turns to finish. Shared usage starts with this version and follows this account’s queue on this computer, including all its projects. Direct Chat and media have separate controls.
+
+Set Codex percentage points, Codex tokens, estimated paid API dollars, or any combination. A zero disables that limit. The app counts each account-window drop once across concurrent tasks. The largest cumulative drop across windows is the percentage estimate. Other sessions can affect it. API estimates use the model prices in **Project health**. Unpriced work or missing readings can hold the affected source for the day.
+
+The first reported daily limit blocks new turns on that source and requests interruption of affected work. A daily limit alone never authorizes paid fallback. Auto work is reconsidered after local midnight. Per-task limits still require review. Readings can arrive late and a turn can exceed a limit. Folder budgets use their own UTC day and month. Restoring a verified queue retains the latest readable daily totals and schedule.
+
+### Settings and Account
+
+Use **Settings** for appearance, notifications, archived chats, login launch and shortcuts. **Account** shows identity, profile and sign-in actions. Its profile link opens the shared **Sync → Local apps** picker. Find both application and installed-program updates in **Updates** in the footer.
+
+## Earlier in 3.0.3
 
 - **Projects → Verify completion** shows what is still open after a task finishes. Read the project’s own checklist, check the files and run an optional test command. Use **Continue selected…** to review the next queue task.
 - **Projects → Testing builds** prepares a separate, local version of your software for testing. You can switch to an updated build and roll back to the previous copy.
 - **Updates** is in the footer. Check the signed Custom Codex release, read the notes and choose **Update and restart…** when idle. GitHub is prefilled on new installations. Automatic checks remain optional.
-- **Settings → Installed programs…** checks supported software through your OS package manager. Each update needs your approval. The same option is in **Updates**.
+- **Updates → Installed programs…** checks supported software through your OS package manager. Each update needs your approval.
 
 [Project verification](packaging/completion.png) · [Local builds](packaging/builds.png) · [Installed programs](packaging/programs.png)
 
@@ -130,7 +166,7 @@ With **Sync → Local apps** enabled, the visible chat also checks for replies s
 | Check memory or CPU | **Monitor → Resources**. Show processes by memory or CPU, or filter to this app and its children. Shared memory can be counted more than once. |
 | Compare task and message settings | **Queue → Open chat** copies compatible options. **Chat → Queue settings** lets you compare or reapply them. It leaves the draft unsent. |
 | Prepare a release | **Project health → Milestones** stores a milestone, shared folder instructions, release notes and your review of builds, tests, documentation and issues. |
-| Protect the queue | **Settings → Application updates → Queue recovery** saves a verified local copy. Use **Update safely** when a signed update is available. |
+| Protect the queue | **Updates → Queue recovery** saves a verified local copy. Use **Update safely** when a signed update is available. |
 
 [Running queue](packaging/queue.png) · [Live task monitor](packaging/monitor.png)
 
@@ -172,11 +208,11 @@ Open [the download page](dist/index.html) in a release folder. Choose the build 
 
 Keep the Resources folder next to the launcher. These preview builds are unsigned. A device or organization may restrict them. The app needs no separate download of Python, Node, Qt or Codex for the main workflow. Linux desktop control requires additional OS accessibility bindings.
 
-Use **Theme** at sign-in or **Account → Appearance** for **Dark**, **Light** and **Follow system**. The same options are in **Settings → Appearance**. Dark is the initial default. The desktop and preview controls share a saved preference under this OS user. Website colors come from the page itself.
+Use **Theme** at sign-in or **Settings → Appearance** for **Dark**, **Light** and **Follow system**. Dark is the initial default. The desktop and preview controls share a saved preference under this OS user. Website colors come from the page itself.
 
 [Light dashboard example](packaging/dashboard-light.png) · [Dark dashboard example](packaging/dashboard.png)
 
-**Use the full 3.0.3 download for the browser.** The smaller signed update adds the interface and other tools to compatible installations. It cannot install the rendering engine. Windows ARM64 uses an additional x64 browser helper and requires Windows 11 with x64 emulation for preview. The rest of that client runs natively. Browser verification needs a working Chromium sandbox and the system libraries used by Qt WebEngine.
+**Use the full 3.0.4 download for the browser.** The smaller signed update adds the interface and other tools to compatible installations. It cannot install the rendering engine. Windows ARM64 uses an additional x64 browser helper and requires Windows 11 with x64 emulation for preview. The rest of that client runs natively. Browser verification needs a working Chromium sandbox and the system libraries used by Qt WebEngine.
 
 ## Sign in and choose a profile
 
@@ -184,10 +220,10 @@ Use **Sign in with ChatGPT** to finish sign-in in your default browser. A device
 
 The client recognizes the current user's standard Codex directory, an explicit `CODEX_HOME` and the separate Linux ChatGPT profile if present. It reads every page of the local project list, including projects with no chats. The dashboard omits folders inferred only from chats. Use **Add folder** to track a project. **Hide** leaves files, chats and tasks intact. Choose **Hidden projects** and **Restore** to show it again. Use **Sync → ChatGPT files** for cloud conversation exports. Each computer keeps its own project folders.
 
-- Matching profiles can appear together. **Sync → Local apps → Use profile** or **Settings** selects which profile runs work. Switching clears session keys and desktop permissions, then loads only keys remembered for the new profile. Accounts and workspaces use separate queue files.
+- Matching profiles can appear together. **Account → Profile** opens **Sync → Local apps**. Choose **Use profile** to switch which profile runs work. Switching clears session keys and desktop permissions, then loads only keys remembered for the new profile. Accounts and workspaces use separate queue files.
 - **Remember this account** allows login-time resume if Codex still confirms the same user and workspace. To launch at OS login, turn on the background option in **Settings**. Use **Add to application menu** on Linux or Windows. Recreate shortcuts if you move the app.
 - **Account → Disconnect this app** closes the local workspace without changing the underlying Codex sign-in. **Sign out of Codex** also affects other clients using the same profile. Use separate OS users for privacy on a shared computer.
-- Closing a connected window hides it in the system tray or minimizes it. **Account → Quit Custom Codex** exits. Quitting during work asks to pause the task. The computer must be awake and the app running for automatic resume.
+- Closing a connected window hides it in the system tray or minimizes it. **Account → Quit Custom Codex** exits. Quitting during work asks to pause all running tasks. The computer must be awake and the app running for automatic resume.
 
 ## Start a project
 
@@ -208,7 +244,7 @@ Select **Chat** to start a conversation even when the queue is stopped. For a ge
 - Type a message and press **Enter** or **Send**. **Shift + Enter** adds a line. Replies stream into the same conversation. **Copy reply** copies the last completed response with its Markdown. **Stop reply** requests interruption of just this turn. Check for partial changes before continuing.
 - Use **+ New chat** for a fresh conversation. Search local chat titles, project names and paths on the left. **Older messages** loads another page of history. **Reload chat** checks for newer turns. The list includes local conversations from matching profiles. Opening one from another profile requires a switch. Only user and assistant message text appears here.
 - Choose **Allowance** for the conversation. **Codex** is the default unless you have selected **Paid API only** for the folder. Paid messages need a project API key. By default, confirm each chargeable message. A direct message is never retried automatically. If delivery is uncertain, reload the conversation before deciding whether to resend.
-- One turn can run at a time. Chats with an outstanding queue task or an active turn elsewhere can be read here. Use a new conversation for a separate question. A finished thread held open by another client may need to be closed there before you can send.
+- Send direct messages while queue workers are idle. Chats with an outstanding queue task or an active turn elsewhere can be read here. Use a new conversation for a separate question. A finished thread held open by another client may need to be closed there before you can send.
 - Choose **Desktop → Configure** before selecting **Desktop tools** for a message. The checkbox resets after sending. Development mode can work with project files and commands while optional desktop controls are off.
 
 ### Choose how you want to work
@@ -253,7 +289,7 @@ Image generation, image editing and transcription each have their own **paid API
 
 ## Sync with ChatGPT and Codex
 
-Open **Sync** in the main window or Chat. The [Codex app server](https://developers.openai.com/codex/app-server/) provides local project and thread access. [ChatGPT desktop local projects](https://learn.chatgpt.com/docs/projects) and cloud ChatGPT history have different scopes.
+Choose **Sync** on the main toolbar from any tab. The [Codex app server](https://developers.openai.com/codex/app-server/) provides local project and thread access. [ChatGPT desktop local projects](https://learn.chatgpt.com/docs/projects) and cloud ChatGPT history have different scopes.
 
 | Where | What you can share |
 | --- | --- |
@@ -324,7 +360,7 @@ Search project names, folders or chat titles. Filter by remaining work, issues t
 - **Upgrading from 2.5** also changes the threshold for existing checklists set to **Follow folder rule**. Choose **Paid API at 0%** for a folder if you want to keep waiting for exhaustion.
 - **Checklists from before 2.5** keep their original included-only approval. Open **Queue → Task settings…** and choose **Follow folder rule** or **Paid API only** to change one. A previous checklist in a folder switched to API only waits for this review.
 - The first available count comes from your checklist, a task plan, the latest reply's explicit checkboxes, queue tasks or Codex goals. A project without recorded work has no invented percentage. The details panel also shows unfinished requests for review. An archived chat is read-only. Enable archived chats in Settings and restore them in Codex to continue.
-- Click the **Priority** column to select High, Normal or Low. Eligible jobs are serial, highest priority first. Up and down arrows change order within one priority. A priority change does not interrupt the current turn.
+- Click the **Priority** column to select High, Normal or Low. Each open slot takes the highest-priority eligible task. Up and down arrows change order within one priority. A priority change does not interrupt the current turn.
 - Click **Paid API** to change a project's routing. Review the affected paths before allowing paid work. **Folder rules** can change a subset. Each policy is for an exact folder in one profile, including current and future tasks there. Shared folders share a rule. Additional folders start on Codex only.
 - Select **Continue in queue** or **New task here**. Review the prompt, then click **Queue task** or press Ctrl + Enter. With **Run and auto-resume** enabled the job may start immediately. Turn it off to wait for **Run once**. The **Start** column shows **Manual** or **Auto** for each queued task.
 - For a chat still running elsewhere, choose **Queue for later**. Its continuation is manual. After the original turn ends, select **Refresh**, then **Open in queue**. Select **Enable queue** if needed and press **Run once**. Enabling the queue alone never starts a manual task. The app checks the original turn again before resuming. If another turn has taken its place, review the latest work and queue a fresh continuation.
@@ -427,7 +463,7 @@ The app checks on connection, after paid turns and as the report expires. **Refr
 
 #### Updates with Billing closed
 
-Open **API Credit → Sync**. The two options are independent and start off. Switching cost estimates on or off always leaves the temporary-tab choice available on a paired reader. They apply only to this paired account and profile. The desktop app needs to be running. Closing its main window normally leaves it in the tray.
+Open **API Credit → Reader**. The two options are independent and start off. Switching cost estimates on or off always leaves the temporary-tab choice available on a paired reader. They apply only to this paired account and profile. The desktop app needs to be running. Closing its main window normally leaves it in the tray.
 
 - **Estimate from costs with the browser closed** uses the [organization Costs API](https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage/methods/costs/). Enable it only if cost reporting and Billing are for the same organization. Get one fresh balance with a current cost report. Later reports deduct the change in reported spending from that starting balance. Look for **≈** on the card. The dialog also shows the last actual reading and its date. No browser is needed for estimates. Reports can lag and a delayed charge can be counted twice. A top-up, credit expiry or refund may be missed. Check Billing for a new starting amount after these changes, when a new UTC month begins, or when a session-only reporting key is reloaded.
 - **Check Billing in a temporary tab every 15 minutes** reads the displayed amount without keeping a tab open. No Admin key is required. Stay signed in to the approved organization in the paired browser. Chrome and Edge need to be running. Their extension checks for a local request about once a minute and uses an inactive tab. For Firefox, set the paired browser as your default. An automatic check can launch it or bring it to the front. The reader closes its own untouched tab following a successful check. Choosing **Keep open** or interacting with that tab can pause checks. A sign-in screen, changed layout, hidden sidebar, changed organization or missing reader may leave a tab open. Correct the problem, then choose **Retry check**.
@@ -456,7 +492,7 @@ Some applications expose few or no accessible controls. The desktop helper canno
 
 ## Application updates
 
-For a first installation or a runtime change, use the matching full download. For a signed app update, open **Updates** or **Settings → Application updates**. New installations offer `viperboothy/Custom-Codex` on the stable channel. A saved source takes precedence. From 3.0.2, select that repository manually the first time. If you have 3.0.1 or earlier, use a compatible signed local ZIP or a full download.
+For a first installation or a runtime change, use the matching full download. For a signed app update, open **Updates** in the footer. New installations offer `viperboothy/Custom-Codex` on the stable channel. A saved source takes precedence. From 3.0.2, select that repository manually the first time. If you have 3.0.1 or earlier, use a compatible signed local ZIP or a full download.
 
 - **Local folder** accepts a folder containing intact signed update ZIPs. Use **Browse…**, choose the folder and click **Check now**.
 - **GitHub Releases** accepts a public repository as `owner/repository` or its HTTPS GitHub URL. Choose **Stable only** or **Stable + prereleases**. **Check now** finds the highest newer numbered release among the latest 100, downloads the small update ZIP and verifies it. Read **Release notes…** when available. Choose **Save settings** to remember the source for this installation.
@@ -468,7 +504,7 @@ Save drafts before restarting. **Update and restart…** verifies a queue backup
 
 **Update safely…** can wait for the current turn to finish or pause it with confirmation. Review optional project checkpoints, select **Prepare update**, save unsent drafts and restart. The app verifies the queue and holds automatic dispatch for review on the next launch. Check other automatic work before enabling the queue. Paused tasks require **Run once**.
 
-**For the publisher** create a public GitHub Release with a numeric tag such as `v3.0.3`. Attach the matching signed `Custom-Codex-3.0.3-Update.zip` from the release folder. Each release needs its own higher three-part version. Use GitHub’s prerelease flag for preview builds and leave drafts unpublished. Do not rename a ZIP from an older build. Only the matching signed ZIP is installed. The app checks its size, GitHub’s SHA-256 digest when provided, the publisher signature, runtime compatibility and signed version. A missing or invalid package stops the update. Keep the private signing key off GitHub. This build does not publish a release or select a public repository for you.
+**For the publisher** create a public GitHub Release with a numeric tag such as `v3.0.4`. Attach the matching signed `Custom-Codex-3.0.4-Update.zip` from the release folder. Each release needs its own higher three-part version. Use GitHub’s prerelease flag for preview builds and leave drafts unpublished. Do not rename a ZIP from an older build. Only the matching signed ZIP is installed. The app checks its size, GitHub’s SHA-256 digest when provided, the publisher signature, runtime compatibility and signed version. A missing or invalid package stops the update. Keep the private signing key off GitHub. This build does not publish a release or select a public repository for you.
 
 **Queue recovery** stores up to three rotating pre-run copies and eight other verified copies per account, plus a pending update copy. Copies can include prompts, project settings, instructions, task links and activity. They stay in the local account data directory and are not encrypted. A restore saves the current queue first. Interrupted or restored tasks require review. Project files and Codex conversations must be backed up separately. A verified recovery copy can be offered after sign-in if the current queue is damaged.
 
@@ -510,7 +546,7 @@ The release folder contains a static download page, platform archives, source, c
 Offline checks run with `python3 -B -m unittest test_workspace test_inventory test_allowance test_credit_link test_models test_deletion`. Node 22 or later enables the additional browser adapter test. It uses a synthetic page, the shipped reader and a disposable loopback listener. The Qt tests use disposable settings. The Linux desktop test enters text only in a test window. Run GUI tests in a temporary desktop with its own runtime directory to avoid changing the user's accessibility session. The transport integration uses a local Responses fixture, throwaway profiles and simulated allowance changes. It does not make paid inference requests.
 
 ```sh
-XDG_RUNTIME_DIR="$(mktemp -d)" CC_TEST_QT=1 CC_TEST_AUDIO=1 CC_TEST_PC=1 CC_TEST_CLIENT=1 CC_TEST_BROWSER=1 QT_QPA_PLATFORM=xcb NO_AT_BRIDGE=0 GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" python3 -B -m unittest test_workspace test_inventory test_allowance test_credit_link test_models test_deletion test_native test_features test_chat_tools test_project_setup test_app_sync test_pc test_transport test_browser test_project_tools test_release test_progress_indicators test_queue_projects test_task_limits test_live_tasks test_github_updates
+XDG_RUNTIME_DIR="$(mktemp -d)" CC_TEST_QT=1 CC_TEST_AUDIO=1 CC_TEST_PC=1 CC_TEST_CLIENT=1 CC_TEST_BROWSER=1 QT_QPA_PLATFORM=xcb NO_AT_BRIDGE=0 GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" python3 -B -m unittest discover -v
 ```
 
 Linux x64 received native checks, including website rendering and local interaction tests. Windows x64 and Linux ARM64 had additional application tests through Wine and QEMU. Browser rendering still needs native testing on those targets. The Windows ARM64 and macOS archives received file, dependency and architecture checks. Test login and OS integration on real Windows and macOS machines before treating this preview as production-ready.

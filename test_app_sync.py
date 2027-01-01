@@ -582,8 +582,9 @@ class SyncWidgets(unittest.TestCase):
         self.assertTrue(predicate())
         self.pump()
 
-    def test_sync_buttons_open_same_center_and_live_setting_survives(self):
+    def test_single_sync_button_from_chat_and_projects_and_live_setting_survives(self):
         from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QPushButton
         from sync_center import SyncCenter
 
         seen = []
@@ -597,7 +598,10 @@ class SyncWidgets(unittest.TestCase):
         self.home.sync_button.click()
         self.home.go(3)
         QTimer.singleShot(35, check)
-        self.home.chat.sync.click()
+        self.assertTrue(self.home.sync_button.isVisible())
+        self.assertEqual([b for b in self.home.findChildren(QPushButton)
+                          if b.isVisible() and b.text().rstrip(" •…") == "Sync"], [self.home.sync_button])
+        self.home.sync_button.click()
         self.assertEqual(seen, [True, True])
         self.ws.scan.clear()
         box = self.center()

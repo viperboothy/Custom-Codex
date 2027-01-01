@@ -16,11 +16,11 @@ class UpdateSafely(TaskDialog):
         self.client,self.archive=client,archive
         self.prepared=False
         self.waiting=False
-        self.hint("Finish a turn or pause now, verify the saved queue, then restart. "
+        self.hint("Finish running turns or pause now, verify the saved queue, then restart. "
                   "Previously paused tasks stay paused. No work starts on reopening.")
         self.running=label("","positive",wrap=True)
         self.body.addWidget(self.running)
-        self.mode=Combo("Update pause point",[("turn","Finish the current turn first"),("now","Pause now")])
+        self.mode=Combo("Update pause point",[("turn","Finish current turns first"),("now","Pause now")])
         self.requests=button("Approvals",lambda:self.home.dialog(ApprovalCentre),"compact")
         self.body.addLayout(row((self.mode,1),self.requests))
         self.body.addWidget(label("Optional project source checkpoints","subhead"))
@@ -53,6 +53,7 @@ class UpdateSafely(TaskDialog):
         if self.waiting:
             with self.ws.lock:
                 self.ws.maintenance=False
+                self.ws.refresh=True
                 self.ws.wake.set()
                 self.waiting=False
 
@@ -63,8 +64,9 @@ class UpdateSafely(TaskDialog):
             run=self.ws.active
             job=run.job if run else None
             self.requests.setText("Approvals · "+str(len(self.ws.approvals)))
-            self.running.setText(("Finishing  ·  " if self.waiting else "Running  ·  ")+job["title"][:70]
-                                if job else "No running turn")
+            names = "   ·   ".join(r.job["title"][:55] for r in self.ws.runs)
+            self.running.setText((("Finishing" if self.waiting else "Running") + f" ({len(self.ws.runs)})  ·  " +
+                                  names[:170]) if job else "No running turn")
             self.mode.setEnabled(bool(run and not job.get("direct") and not self.waiting))
             update_output(self.log,"\n".join(j["state"]+"  ·  "+j["title"] for j in self.ws.jobs)
                           or "No queue tasks. Project settings will still be saved.")
@@ -85,18 +87,18 @@ class UpdateSafely(TaskDialog):
         if self.working or self.waiting:
             return False
         with self.ws.lock:
-            run=self.ws.active
-            if (run and run.job.get("direct")) or self.ws.media:
+            runs=self.ws.runs
+            if any(r.job.get("direct") for r in runs) or self.ws.media:
                 raise ValueError("Finish the direct message or media request first.")
             if self.ws.maintenance or self.ws.deleting:
                 raise ValueError("Wait for the active operation to finish.")
-        if run and self.mode.currentData()=="now" and not message(self,"Interrupt this turn?",
+        if runs and self.mode.currentData()=="now" and not message(self,"Interrupt all running turns?",
                 "Check any partial work before resuming after the update.", "Pause now"):
             return False
         with self.ws.lock:
-            if self.ws.active is not run:
-                raise ValueError("The running task changed. Review before updating.")
-            if run:
+            if self.ws.runs != runs:
+                raise ValueError("The running tasks changed. Review before updating.")
+            for run in runs:
                 if self.mode.currentData()=="now":
                     self.ws.change(dict(op="pause",id=run.job["id"]))
                 elif not run.job.get("pauseAfter"):

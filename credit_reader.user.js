@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Custom Codex Credit
 // @namespace    local.customcodex.desktop
-// @version      3.0.3
+// @version      3.0.4
 // @description  Read the displayed USD balance for this computer. Optional short checks close their own tab.
 // @match        https://platform.openai.com/settings/organization/billing/overview*
 // @match        http://127.0.0.1/custom-codex-credit/setup*
@@ -263,7 +263,7 @@
             await app.send("ready");
           }
           banner.show("Balance sent at " + new Date(sent).toLocaleTimeString() +
-            ". For updates after closing this tab, choose API Credit → Sync in Custom Codex.", "Pause reader", async () => {
+            ". For updates after closing this tab, choose API Credit → Reader in Custom Codex.", "Pause reader", async () => {
             if (!here()) return;
             stop();
             try { await (await authenticate(initial.key)).send("paused"); } catch {}
@@ -340,7 +340,7 @@
     if (touched) result = "busy";
     await report(result);
     if (!here() || touched || !/^-?\d+$/.test(result) || busy()) {
-      if (here()) banner.show("This tab is staying open. Check API Credit → Sync in Custom Codex.");
+      if (here()) banner.show("This tab is staying open. Check API Credit → Reader in Custom Codex.");
       if (/^-?\d+$/.test(result)) await report("stuck");
       return;
     }
@@ -349,7 +349,7 @@
     // closing. Pause further visits instead of leaving more tabs behind.
     setTimeout(() => {
       if (here()) {
-        banner.show("Balance sent. Close this tab and check API Credit → Sync before retrying.");
+        banner.show("Balance sent. Close this tab and check API Credit → Reader before retrying.");
         report("stuck").catch(() => {});
       }
     }, 2400);

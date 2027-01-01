@@ -86,12 +86,12 @@ class Conversation:
         return ""
 
     def queue_run(self):
-        run = self.ws.active
-        if not run or not self.thread or run.job.get("direct") or not getattr(run, "turn", None):
-            return None
-        job = run.job
-        if (job["profile"], job.get("thread"), job["folder"]) == (self.profile, self.thread, self.folder):
-            return run
+        if self.thread:
+            for run in self.ws.runs:
+                job = run.job
+                if (not job.get("direct") and getattr(run, "turn", None) and
+                        (job["profile"], job.get("thread"), job["folder"]) == (self.profile, self.thread, self.folder)):
+                    return run
 
     def with_reply(self, run):
         # A read started mid-turn may already contain the same prompt and some
@@ -107,8 +107,8 @@ class Conversation:
         self.forget_payment()
         self.messages = self.with_reply(run)
         self.tail_size = len(run.chat_rows)
-        if self.ws.live:
-            self.messages.append(("Codex · partial", self.ws.live))
+        if run.live:
+            self.messages.append(("Codex · partial", run.live))
             self.tail_size += 1
         self.last, self.updated = run.turn, None
         self.ready, self.external_active = True, False
@@ -129,7 +129,7 @@ class Conversation:
                     messages=messages, note=self.note, busy=self.busy, loading=self.loading, source=self.source,
                     blocked=block, failed=self.failed, older=bool(self.cursor), olderPage=self.older_page,
                     following=bool(run or self.external_active),
-                    live=self.ws.live if self.busy or run else "", unsent=self.unsent)
+                    live=run.live if run else self.ws.live if self.busy else "", unsent=self.unsent)
 
     def select(self, folder="", thread="", older=False, project=None):
         ws = self.ws
@@ -200,8 +200,8 @@ class Conversation:
 
     def can_follow(self):
         ws = self.ws
-        writing = ws.active and (ws.active.job.get("profile"), ws.active.job.get("thread")) == (
-            self.profile, self.thread)
+        writing = any((r.job.get("profile"), r.job.get("thread")) == (self.profile, self.thread)
+                      for r in ws.runs)
         return (self.ready and self.thread and not (self.loading or self.busy or self.failed
                 or ws.closing or ws.account_changed or ws.deleting or ws.media or writing)
                 and self.profile == ws.settings["profile"]

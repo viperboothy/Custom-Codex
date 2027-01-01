@@ -371,6 +371,52 @@ class LocalTransport(unittest.TestCase):
             time.sleep(.05)
         self.fail(f"No expected live update. {ws.chat.note} {ws.chat.view()['messages'][-2:]}")
 
+    def test_parallel_turns_and_automatic_handoff_use_separate_local_clients(self):
+        """Hold the first server response, let a second finish and reuse its slot before the first ends."""
+        import queue_policy
+        with self.fixture() as (ws,server,folder):
+            ws.change(dict(op="queue_policy",maxRunning=2,dailyTokens=1000))
+            first = self.start(ws,server,folder)
+            for name,priority in (("low","Low"),("high","High")):
+                path=Path(folder).with_name(name)
+                path.mkdir()
+                ws.change(dict(op="add",folder=str(path),title=name,prompt="Question "+name,pc=False,
+                               auto=True,priority=priority,fallback="never"))
+            low, high = ws.jobs[1:]
+            allowance = Mock()
+            allowance.proc.poll.return_value = None
+            allowance.limits.return_value = ws.limits
+            def client(profile, *args, **kwargs):
+                # Only allowance refresh is synthetic. Each worker uses its own real CLI.
+                return codex_bridge.Codex(profile, *args, **kwargs) if args or kwargs else allowance
+            try:
+                with patch.object(w, "Codex", side_effect=client):
+                    ws.monitor_thread = codex_bridge.daemon(ws.monitor)
+                    self.assertTrue(server.streamed.wait(18), (ws.error, ws.events[-1]["text"]))
+                    self.wait(ws, lambda: ws.view()["streams"].get(high["id"]) == "OFFLINE_OK")
+                    self.assertEqual(first["state"], "Running")
+                    self.assertEqual(low["runs"], 0)
+                    self.assertEqual(ws.view()["upNext"],low["id"])
+                    self.assertEqual(ws.view()["streams"][first["id"]],"")
+                    server.release_stream.set()
+                    self.wait(ws,lambda: low["state"] == "Done", 22)
+                    self.assertEqual(high["state"], "Done")
+                    self.assertEqual(first["state"], "Running")
+                    self.assertEqual(len(ws.runs), 1)
+                    self.assertEqual(ws.active.job["id"],first["id"])
+                    self.assertEqual(len({j["thread"] for j in ws.jobs}),3)
+                    server.finish.set()
+                    self.wait(ws, lambda: not ws.runs, 25)
+                    self.assertTrue(all(j["state"] == "Done" and j["runs"] == 1 for j in ws.jobs))
+                    self.assertEqual(server.sources, ["codex"]*3)
+                    self.assertEqual(queue_policy.usage(ws.settings)["codexTokens"],39)
+                    self.assertFalse(queue_policy.usage(ws.settings).get("open"))
+                    self.assertGreaterEqual(allowance.limits.call_count, 2)
+            finally:
+                server.finish.set()
+                server.release_stream.set()
+                ws.shutdown()
+
     def test_late_link_live_stream_token_limit_and_complete(self):
         with self.fixture() as (ws,server,folder):
             j = self.start(ws,server,folder,limitTokens=13)

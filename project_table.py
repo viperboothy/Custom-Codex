@@ -47,7 +47,15 @@ def queue_cells(job):
         source = "Original chat active" if "finish" in job["chatHold"] else "Check original chat"
     elif job.get("waitForRelease"):
         source = "Open in Codex"
-    detail = view_label(job["profile"]) + "  ·  " + rule["priority"]
+    if job.get("waitReason") and status in ("Queued", "Waiting", "Ready"):
+        source = job["waitReason"]
+        if status == "Ready":
+            status = "Waiting"
+    if status == "Running" and job.get("waitingSince"):
+        source = "Waiting for approval"
+    detail = view_label(job["profile"])
+    priority = job.get("nextSettings", {}).get("taskPriority", job.get("taskPriority")) or job.get(
+        "folderPriority", rule["priority"])
     subtitle = job.get("linked") or detail
     hints = []
     if job.get("linkedChat"):
@@ -61,14 +69,16 @@ def queue_cells(job):
     return [(job["title"], subtitle, TEXT),
             (status, source if status in ("Running", "Queued", "Waiting", "Ready") else
              job.get("completionDetail") or f"{job['runs']} run" + ("s" if job["runs"] != 1 else ""), COLORS.get(status, TEXT)),
-            ("Auto" if job["auto"] else "Manual", API_LABELS[policy], MINT if job["auto"] else BLUE)]
+            ("Locked", "Manual review", AMBER) if job.get("ownerHold") else
+            ("Auto" if job["auto"] else "Manual", API_LABELS[policy], MINT if job["auto"] else BLUE),
+            (priority, "", COLORS.get(priority, MUTED))]
 
 
 class Records(QAbstractTableModel):
     def __init__(self, parent, projects=True):
         super().__init__(parent)
         self.projects = projects
-        self.headers = ["Project", "Progress", "Priority", "Paid API"] if projects else ["Task", "Status", "Start"]
+        self.headers = ["Project", "Progress", "Priority", "Paid API"] if projects else ["Task", "Status", "Start", "Priority"]
         self.rows, self.cells = [], []
 
     def set_rows(self, rows):
@@ -104,7 +114,9 @@ class Records(QAbstractTableModel):
             return lead + first + (" · " + second if second else "")
         if role == Qt.ItemDataRole.ToolTipRole:
             if not self.projects:
-                return "\n".join((r["title"], self.cells[index.row()][0][1], r["folder"], r["reason"],
+                if col == 3 and r.get("canPrioritize"):
+                    return "Change this task’s next priority · Folder default " + r["folderPriority"]
+                return "\n".join((r["title"], self.cells[index.row()][0][1], r["folder"], r.get("waitReason") or r["reason"],
                                    " · ".join(filter(None,(r.get("completionStatus"),r.get("completionDetail"))))))
             if col == 0:
                 return "\n".join([r["name"], now_text(r["updated"]), *r["folders"]])
@@ -165,7 +177,8 @@ class Delegate(QStyledItemDelegate):
             if project:
                 detail = first if index.model().rows[index.row()]["progress"] else "Chat active"
             draw(detail, MUTED, QRect(x, y + 2, w, 20), 11)
-        elif project and index.column() in (2, 3):
+        elif (project and index.column() in (2, 3)) or (
+                not project and index.column() == 3 and index.model().rows[index.row()].get("canPrioritize")):
             box = QRect(x - 6, y - 14, w + 6, 29)
             painter.setRenderHint(painter.RenderHint.Antialiasing)
             painter.setPen(paint("#3b525f" if selected else "#334153"))
@@ -233,7 +246,9 @@ class Table(QTableView):
             self.setColumnWidth(2, 100 if width >= 635 else 90)
             self.setColumnWidth(3, 123 if width >= 635 else 110)
         else:
-            self.setColumnWidth(2, 97)
+            self.setColumnWidth(1, max(175, min(480, int(width * .35))))
+            self.setColumnWidth(2, 133 if width > 850 else 104)
+            self.setColumnWidth(3, 115 if width > 850 else 96)
 
     def hit(self, index):
         if index.isValid():

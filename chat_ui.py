@@ -299,8 +299,7 @@ class ChatPage(QWidget):
         self.count = label("", "small")
         self.delete_btn = button("Delete chat…", self.delete_chat, "remove",
                                  "Permanently delete the selected chat")
-        self.sync = button("Sync…", home.sync_apps, "link", "Sync with local Codex, ChatGPT and other computers")
-        left.addLayout(row((self.count, 1), self.sync, self.delete_btn, gap=5))
+        left.addLayout(row((self.count, 1), self.delete_btn, gap=5))
         right = col(gap=7)
         body.addLayout(right, 3)
         self.title = label("", "brand")
@@ -808,6 +807,15 @@ class ChatPage(QWidget):
         except (OSError, ValueError) as exc:
             self.home.note(str(exc))
 
+    def queue_chat(self, item):
+        existing = next((j for j in self.home.state["jobs"] if j["profile"] == self.profile and
+                         j["thread"] == item["id"] and j["state"] not in ("Done", "Failed")), None)
+        if existing:
+            self.home.go(1)
+            self.home.queue.select_job(existing["id"])
+        else:
+            self.home.compose(self.project_rows.get(item.get("project")), item)
+
     def chat_options(self, thread, pos):
         current = next((t for t in self.rows if t["id"] == thread), None)
         if not current:
@@ -815,6 +823,11 @@ class ChatPage(QWidget):
         item = meta(self.ws.settings, self.profile, thread)
         menu = QMenu(self)
         menu.addAction("Open chat", lambda: self.select(thread=thread))
+        queued = any(j["profile"] == self.profile and j["thread"] == thread and
+                     j["state"] not in ("Done", "Failed") for j in self.home.state["jobs"])
+        task = menu.addAction("Open in queue" if queued else "Queue a task…", lambda: self.queue_chat(current))
+        task.setEnabled(queued or bool(current.get("cwd") and not current.get("archived") and
+                                     not (self.ws.chat.busy and self.ws.chat.thread == thread)))
         menu.addAction("Rename or organize…", lambda: self.home.dialog(ChatLabel, current))
         menu.addAction("Unpin" if item.get("pinned") else "Pin",
                        lambda: self.update_metadata(thread, pinned=not item.get("pinned")))
@@ -824,7 +837,8 @@ class ChatPage(QWidget):
         export.setEnabled(thread == self.ws.chat.thread and not self.ws.chat.busy and not self.ws.chat.loading)
         menu.addSeparator()
         project_menu = menu.addMenu("Assign project")
-        project_menu.addAction("General chat", lambda: self.assign_thread_project(thread, ""))
+        if not current.get("project"):
+            project_menu.addAction("General chat").setEnabled(False)
         for pid, project in sorted(self.project_rows.items(), key=lambda item: item[1]["name"].casefold()):
             action = project_menu.addAction(project["name"].replace("&", "&&"))
             action.triggered.connect(lambda checked=False, p=pid: self.assign_thread_project(thread, p))
@@ -1225,11 +1239,6 @@ class ChatPage(QWidget):
         self.attach.setEnabled(not busy and not self.reading_files)
         self.images.setEnabled(not busy and not self.ws.media)
         self.voice.setEnabled(not busy and not self.ws.media)
-        self.sync.setEnabled(not busy)
-        linked = chat["thread"] in self.ws.sync.active
-        self.sync.setText("Sync •" if linked else "Sync…")
-        self.sync.setToolTip(("Sharing new replies until locked or paused.\n" if linked else "") +
-                            (self.ws.sync.status or "Sync with local Codex, ChatGPT and other computers"))
         self.organize.setEnabled(bool(current) and not busy)
         self.memory.setEnabled(not busy)
         scope = project_scope(chat["project"], chat["folder"], scratch)

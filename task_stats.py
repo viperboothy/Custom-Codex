@@ -109,14 +109,12 @@ def stale(job, now=None):
 
 
 def attention(ws):
-    active = ws.active
-    if not active or active.job.get("direct"):
-        return
-    job = active.job
-    if stale(job) and not job.get("stalled"):
-        job["stalled"] = True
-        ws.record(job, "Check activity", "No new output for " + str(job.get("stallMinutes",15)) +
-                  " minutes. A long build or test may still be running.", True)
+    for active in ws.runs:
+        job = active.job
+        if not job.get("direct") and stale(job) and not job.get("stalled"):
+            job["stalled"] = True
+            ws.record(job, "Check activity", "No new output for " + str(job.get("stallMinutes", 15)) +
+                      " minutes. A long build or test may still be running.", True)
 
 
 def action(job, now=None):

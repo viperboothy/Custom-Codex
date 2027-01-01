@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtWidgets import QBoxLayout, QCheckBox, QFileDialog, QLabel, QWidget
+from PySide6.QtWidgets import QBoxLayout, QButtonGroup, QCheckBox, QDialog, QFileDialog, QLabel, QWidget
 
 from inventory import clean_text, indexed_rows, folder_project, project_roots
 from locations import HOME
@@ -10,6 +10,8 @@ from model_ui import ModelPicker, TaskModel
 from project_table import Table
 from task_panel import LimitChoice, TaskLimits
 import task_limits
+import queue_policy
+from queue_settings import Schedule
 from routing import FOLDER_OPTIONS, PAID_RULES, PRIORITIES, checklist_billing, project_rule, sort_group
 from settings_ui import Rules, confirm_api, confirm_task_api
 from ui_parts import (Dialog, Combo, button, clipped, col, label, layout, line,
@@ -230,7 +232,8 @@ class Composer(QWidget):
         box.addWidget(self.note)
         self.send = button("Queue task", self.submit, "primary")
         self.limits = LimitChoice(self)
-        box.addLayout(row(self.limits.button, (self.send, 1)))
+        self.cancel = button("Close", lambda: self.window().reject(), "quiet", "Keep this draft until you switch profile or quit")
+        box.addLayout(row(self.limits.button, 1, self.cancel, self.send))
         self.pc.toggled.connect(self.update_note)
         self.auto.toggled.connect(self.update_note)
         self.api_only.toggled.connect(self.update_note)
@@ -552,6 +555,7 @@ class Composer(QWidget):
             self.limits.clear()
             self.home.note("Queued   ·   " + title)
             self.home.queue.select_latest()
+            self.home.queue.editor.accept()
 
 
 class QueueLine(QLabel):
@@ -587,7 +591,28 @@ class QueuePage(QWidget):
         box = layout(self, gap=14)
         left = col(gap=9)
         self.count = label("", "tag")
-        self.enabled = button("+  New task", lambda: self.home.compose(None), "compact")
+        self.enabled = button("+  New task", lambda: self.home.compose(None), "primary")
+        self.parallel = Combo("Maximum simultaneous queue tasks", [(i, str(i)) for i in range(1, queue_policy.MAX_RUNNING+1)], 1)
+        self.parallel.setFixedWidth(66)
+        self.parallel.currentIndexChanged.connect(self.change_parallel)
+        self.schedule = button("Schedule and limits", lambda: self.home.dialog(Schedule), "compact",
+                               "Quiet hours and shared daily Codex and API limits")
+        self.drain = button("Pause after current tasks", lambda: self.home.change("drain"), "compact",
+                            "Stop new starts. Running turns can finish. Enable the queue to resume.")
+        self.filters = QButtonGroup(self)
+        self.filter_by = {}
+        self.jobs = []
+        self.first_view = True
+        for key, text in (("work", "In queue"), ("needs", "Needs me"), ("all", "All tasks")):
+            control = button(text, self.filter_rows, "nav")
+            control.setCheckable(True)
+            self.filters.addButton(control)
+            self.filter_by[key] = control
+        self.filter_by["all"].setChecked(True)
+        self.filter_by["needs"].setToolTip("Approvals, paused tasks, manual starts and work to review")
+        self.upcoming = button("Up next", self.show_next, "link")
+        self.next_line = QueueLine("", "muted")
+        self.upcoming_id = ""
         self.more_actions = button("More", self.actions_menu, "compact", "Pause after turn, duplicate or review this task")
         self.more_actions.setEnabled(False)
         self.model = button("Task settings…", lambda: self.home.dialog(TaskModel, self.selected), "link")
@@ -595,11 +620,14 @@ class QueuePage(QWidget):
         self.jump = button("● Running", self.show_running, "link")
         self.jump.setAccessibleName("Show running task")
         self.jump.hide()
-        left.addLayout(row(label("Task queue", "heading"), self.count, self.jump, 1, self.model, self.enabled, gap=6))
+        left.addLayout(row(label("Task queue", "heading"), self.count, self.jump, 1,
+                           label("Max running", "muted"), self.parallel, self.schedule, self.drain, self.enabled, gap=7))
+        left.addLayout(row(*self.filter_by.values(), self.upcoming, (self.next_line, 1), gap=6))
         self.table = Table(projects=False)
         self.table.setMinimumHeight(110)
         self.table.chosen.connect(self.pick)
-        self.table.doubleClicked.connect(self.open_linked)
+        self.table.click_cell.connect(self.priority_menu)
+        self.table.doubleClicked.connect(lambda idx: self.open_linked() if idx.column() != 3 else None)
         left.addWidget(self.table, 5)
         self.run = button("Run once", lambda: self.act("run"), "compact")
         self.pause = button("Pause", lambda: self.act("pause"), "compact")
@@ -613,7 +641,7 @@ class QueuePage(QWidget):
         self.rule = button("Rules", self.rules, "compact")
         self.remove = button("Remove", lambda: self.act("remove"), "compact")
         self.tools = [self.run, self.pause, self.auto, self.up, self.down, self.rule, self.remove]
-        left.addLayout(row(*self.tools, self.more_actions, gap=4))
+        left.addLayout(row(*self.tools, self.more_actions, 1, self.model, gap=4))
         self.reason = QueueLine("Queue is empty", "muted")
         left.addLayout(row((self.reason, 1), self.assign, self.open_chat, self.open_project, gap=6))
         left.addWidget(separator())
@@ -630,12 +658,40 @@ class QueuePage(QWidget):
         self.output = text_area("Responses and actions from the selected task will appear here.", read=True)
         left.addWidget(self.output, 4)
         box.addLayout(left, 6)
+        self.editor = QDialog(home)
+        self.editor.setWindowTitle("New task · Custom Codex")
+        self.editor.setWindowIcon(home.windowIcon())
+        self.editor.setMinimumSize(430, 380)
+        self.editor.resize(638, min(780, self.editor.screen().availableGeometry().height() - 58))
         self.composer = Composer(home)
-        self.composer.setMinimumWidth(353)
-        self.composer.setMinimumHeight(438)
+        self.composer.setMinimumHeight(484)
         self.scroll = scroller(self.composer)
-        self.scroll.setMinimumWidth(370)
-        box.addWidget(self.scroll, 5)
+        col(self.editor, pad=12).addWidget(self.scroll)
+        self.editor.finished.connect(self.draft_status)
+
+    def open_editor(self):
+        self.home.go(1)
+        self.editor.open()
+        self.editor.raise_()
+        self.editor.activateWindow()
+        self.composer.prompt.setFocus()
+
+    def draft_status(self, *_):
+        draft = self.composer.prompt.toPlainText().strip() or self.composer.title.text().strip()
+        self.enabled.setText("Resume draft" if draft else "+  New task")
+
+    def change_parallel(self, *_):
+        value = self.parallel.currentData()
+        if value and value != self.home.ws.settings["maxRunning"]:
+            if not self.home.change("queue_policy", maxRunning=value):
+                self.set_parallel(self.home.ws.settings["maxRunning"])
+
+    def set_parallel(self, value):
+        blocked = self.parallel.blockSignals(True)
+        self.parallel.select(value)
+        self.parallel.blockSignals(blocked)
+        self.parallel.setToolTip("Run up to " + str(value) + " tasks at once. Shared folders, chats and checklists wait. "
+                                 "Lowering this number lets existing turns finish.")
 
     def linked_jobs(self, state, projects):
         profile = state["settings"]["profile"]
@@ -645,6 +701,9 @@ class QueuePage(QWidget):
         rows = []
         for job in state["jobs"]:
             row = dict(job)
+            row["canPrioritize"] = (job["profile"] == profile and job["state"] != "Done" and not job.get("ownerHold")
+                                    and (job["state"] == "Running" or not job.get("nextSettings")))
+            row["folderPriority"] = project_rule(state["settings"],job["profile"],job["folder"])["priority"]
             if job["state"]=="Done":
                 from project_review import turn_outcome
                 rec=self.home.dashboard.reviews.results.get(job["folder"])
@@ -664,32 +723,85 @@ class QueuePage(QWidget):
                 linked.insert(0, "Project unavailable")
             if linked:
                 row["linked"] = " · ".join(linked)
+            from project_review import REVIEW
+            row["needsMe"] = bool(row.get("needsMe") or row.get("completionStatus") in REVIEW)
             rows.append(row)
         return rows
 
     def refresh(self, state, projects):
         self.composer.refresh(state, projects)
         jobs = self.linked_jobs(state, projects)
-        key = (jobs, state["settings"]["enabled"], state["settings"]["profile"])
+        settings = state["settings"]
+        self.set_parallel(settings["maxRunning"])
+        self.drain.setVisible(settings["enabled"])
+        if not self.editor.isVisible():
+            self.draft_status()
+        limits = [key for key in ("dailyTokens", "dailyUSD", "dailyPercent", "quiet") if settings.get(key)]
+        self.schedule.setText("Schedule and limits" + (" •" if limits else ""))
+        key = (jobs, settings["enabled"], settings["profile"], settings["maxRunning"], state.get("upNext"),
+               state.get("quiet"))
         if self.last != key:
-            self.last = key
-            from project_review import REVIEW
-            review_count=sum(j.get("completionStatus") in REVIEW for j in jobs)
-            self.count.setText(str(sum(j["state"] != "Done" for j in jobs)) + " open"+
-                               (f"  ·  {review_count} to review" if review_count else ""))
-            current = next((j for j in jobs if j["state"] == "Running"), None)
-            self.jump.setVisible(bool(current))
-            self.jump.setToolTip("Show running task · " + current["title"] if current else "")
-            self.table.update_rows(jobs)
+            self.last, self.jobs = key, jobs
+            running = [j for j in jobs if j["state"] == "Running"]
+            attention = [j for j in jobs if j["needsMe"]]
+            work = [j for j in jobs if self.in_queue(j)]
+            self.count.setVisible(not running)
+            self.count.setText("Idle" if settings["enabled"] else "Paused")
+            self.jump.setVisible(bool(running))
+            self.jump.setText(f"●  {len(running)} / {settings['maxRunning']} running")
+            self.jump.setToolTip("Show next running task\n" + "\n".join(j["title"] for j in running))
+            self.filter_by["work"].setText(f"In queue  {len(work)}")
+            self.filter_by["needs"].setText(f"Needs me  {len(attention)}")
+            self.filter_by["all"].setText(f"All tasks  {len(jobs)}")
+            if self.first_view and jobs:
+                self.first_view = False
+                if work and attention:
+                    self.filter_by["work"].setChecked(True)
+            self.upcoming_id = state.get("upNext")
+            candidate = next((j for j in jobs if j["id"] == self.upcoming_id), None)
+            wait = next((j for j in work if j["state"] != "Running"), None)
+            if candidate:
+                line = candidate["rule"]["priority"] + "  ·  " + candidate["title"]
+            elif not settings["enabled"]:
+                line = "Finishing current turns · new starts paused" if running else "Queue paused"
+            elif state.get("quiet"):
+                line = state["quiet"]
+            elif wait:
+                line = wait.get("waitReason") or wait["reason"]
+                self.upcoming_id = wait["id"]
+            else:
+                line = "No automatic starts waiting"
+            self.upcoming.setEnabled(bool(self.upcoming_id))
+            self.upcoming.setText("On hold" if self.upcoming_id and not candidate else "Up next")
+            self.next_line.update_text(line, line + ("\n" + candidate["waitReason"] if candidate else ""))
+            self.filter_rows()
         if self.selected:
             self.show_log()
 
+    @staticmethod
+    def in_queue(job):
+        return job["state"] == "Running" or (job["state"] in ("Queued", "Waiting", "Ready")
+                                             and not job["needsMe"])
+
+    def filter_rows(self):
+        jobs = self.jobs
+        if self.filter_by["needs"].isChecked():
+            jobs = [j for j in jobs if j["needsMe"]]
+        elif self.filter_by["work"].isChecked():
+            jobs = [j for j in jobs if self.in_queue(j)]
+        self.table.update_rows(jobs)
+
+    def show_next(self):
+        if self.upcoming_id:
+            self.select_job(self.upcoming_id)
+            self.table.setFocus()
+
     def show_running(self):
-        for row in self.table.records.rows:
-            if row["state"] == "Running":
-                self.select_job(row["id"])
-                self.table.setFocus()
-                return
+        ids = [j["id"] for j in self.jobs if j["state"] == "Running"]
+        if ids:
+            current = (self.selected or {}).get("id")
+            self.select_job(ids[(ids.index(current) + 1) % len(ids)] if current in ids else ids[0])
+            self.table.setFocus()
 
     def select_latest(self):
         with self.home.ws.lock:
@@ -697,6 +809,9 @@ class QueuePage(QWidget):
                 self.select_job(self.home.ws.jobs[-1]["id"])
 
     def select_job(self, ident):
+        if not any(r["id"] == ident for r in self.table.records.rows):
+            self.filter_by["all"].setChecked(True)
+            self.filter_rows()
         for i, row in enumerate(self.table.records.rows):
             if row["id"] == ident:
                 self.table.selectRow(i)
@@ -720,6 +835,25 @@ class QueuePage(QWidget):
                    "A successful checklist item lets the approved queue continue.", "Fix and retest"):
             self.home.change("fix", id=job["id"], report=job.get("webReport"))
 
+    def priority_menu(self, job, column):
+        if column != 3 or not job.get("canPrioritize"):
+            return
+        from PySide6.QtWidgets import QMenu
+        from task_control import revision
+        menu = QMenu(self)
+        current = job.get("nextSettings", {}).get("taskPriority", job.get("taskPriority", ""))
+        for key in ("", *PRIORITIES):
+            action = menu.addAction(key or "Follow folder · " + job["folderPriority"])
+            action.setCheckable(True)
+            action.setChecked(current == key)
+            action.setData(key)
+            if current != key:
+                action.triggered.connect(lambda _=False, choice=key: self.home.change(
+                    "configure", id=job["id"], expected=revision(job), taskPriority=choice))
+        idx = self.table.records.index(self.table.currentIndex().row(), column)
+        menu.popup(self.table.viewport().mapToGlobal(self.table.visualRect(idx).bottomLeft()))
+        menu.aboutToHide.connect(menu.deleteLater)
+
     def actions_menu(self):
         from PySide6.QtWidgets import QMenu
         from approval_ui import ApprovalCentre
@@ -728,13 +862,13 @@ class QueuePage(QWidget):
             return
         menu = QMenu(self)
         current = job["profile"] == self.home.state["settings"]["profile"]
-        menu.addAction("Assign project…", lambda: self.assign_project(job))
-        if current and job["state"] != "Done":
-            menu.addAction("Task limits…", lambda: self.home.dialog(TaskLimits, job))
+        if current and job["state"] == "Paused" and not job.get("nextSettings") and not job.get("limitComplete"):
+            menu.addAction("Release manual hold…" if job.get("ownerHold") else "Lock for manual review…",
+                           lambda: self.owner_hold(job))
         if job["state"] == "Running":
             menu.addAction("Cancel pause after turn" if job.get("pauseAfter") else "Pause after this turn",
                            lambda: self.home.change("pause_after", id=job["id"])).setEnabled(current)
-        if current:
+        if current and not job.get("ownerHold"):
             menu.addAction("Duplicate as manual task…", lambda: self.duplicate(job))
             menu.addAction("Permissions…", lambda: self.home.dialog(ApprovalCentre, job, "folder"))
         from review_ui import open_task
@@ -746,6 +880,14 @@ class QueuePage(QWidget):
             menu.addAction("Discard pending changes", lambda: self.home.change("clear_changes", id=job["id"]))
         menu.popup(self.more_actions.mapToGlobal(self.more_actions.rect().bottomLeft()))
         menu.aboutToHide.connect(menu.deleteLater)
+
+    def owner_hold(self, job):
+        locked = job.get("ownerHold", False)
+        if message(self, "Release manual hold?" if locked else "Keep this task for yourself?",
+                   "The task stays paused. You can start it manually later." if locked else
+                   "This prevents Run once, paid work and Auto. The task stays in Needs me until you release it.",
+                   "Release hold" if locked else "Lock for review"):
+            self.home.change("owner_hold", id=job["id"], value=not locked)
 
     def report(self, job):
         from monitor_ui import Monitor
@@ -774,7 +916,8 @@ class QueuePage(QWidget):
             self.model.setText("Task settings…")
             for control in self.tools:
                 control.setEnabled(False)
-            self.reason.update_text("Tasks run one at a time, highest priority first.")
+            self.reason.update_text("No tasks in this view." if self.jobs else
+                                    "Add a task to begin. The highest eligible priority runs first.")
             self.caption.update_text("Task output")
             self.output.clear()
             return
@@ -810,6 +953,11 @@ class QueuePage(QWidget):
                              "Turn automatic start and resume off" if will_auto else "Turn automatic start and resume on")
         self.rule.setEnabled(True)
         self.remove.setEnabled(status != "Running")
+        if job.get("ownerHold"):
+            for button_ in (self.run, self.auto, self.rule, self.model, self.limits):
+                button_.setEnabled(False)
+        else:
+            self.limits.setEnabled(True)
         peers = [j["id"] for j in self.home.state["jobs"] if j["profile"] == job["profile"]
                  and j["rule"]["priority"] == job["rule"]["priority"] and sort_group(j) == sort_group(job)]
         movable = status != "Running" and not other and job["id"] in peers
@@ -829,6 +977,11 @@ class QueuePage(QWidget):
                 note = job["reason"]
             elif not job["auto"] and not job.get("once"):
                 note = "Manual start · " + ("Select Run once" if enabled else "Enable queue, then select Run once")
+        if job.get("waitReason") and (job["auto"] or job.get("once")):
+            note = job["waitReason"]
+        if status == "Paused":
+            note = ("Manual review only · starts locked" if job.get("ownerHold") else
+                    "Paused · choose Run once when you’re ready")
         if status=="Done" and job.get("completionStatus"):
             note = job["completionStatus"]
             if job.get("completionDetail"):
@@ -883,8 +1036,11 @@ class QueuePage(QWidget):
         j = self.selected
         state = self.home.state
         lines = [event_text(e) for e in state["events"] if e["job"] == j["id"]]
-        if j["state"] == "Running" and state["live"]:
-            lines.append(state["live"])
+        if not lines or (j.get("ownerHold") and not any(j["prompt"] in line for line in lines)):
+            lines.insert(0, j["prompt"])
+        stream = state.get("streams", {}).get(j["id"], "" if "streams" in state else state["live"])
+        if j["state"] == "Running" and stream:
+            lines.append(stream)
         update_output(self.output, "\n\n".join(lines[-45:]), end=True)
 
     def full_history(self):
@@ -954,11 +1110,11 @@ class Activity(QWidget):
         body.addWidget(label("Showing up to 750 local events, including removed tasks.", "muted"))
 
     def show_running(self):
-        for job in self.home.state["jobs"]:
-            if job["state"] == "Running":
-                self.which.select(job["id"])
-                self.which.setFocus()
-                return
+        ids = [j["id"] for j in self.home.state["jobs"] if j["state"] == "Running"]
+        if ids:
+            current = self.which.currentData()
+            self.which.select(ids[(ids.index(current) + 1) % len(ids)] if current in ids else ids[0])
+            self.which.setFocus()
 
     def scroll_end(self):
         bar = self.output.verticalScrollBar()
@@ -977,7 +1133,16 @@ class Activity(QWidget):
 
     def update_log(self, *_):
         state = self.home.state
-        key = (state["events"][-1:] if state["events"] else [], state["live"], self.which.currentData(), self.search.text())
+        streams = state.get("streams", {})
+        selected = self.which.currentData()
+        if selected:
+            live = streams.get(selected, "" if "streams" in state else state["live"])
+        elif len(streams) > 1:
+            live = "\n\n".join(j["title"] + "\n" + streams[j["id"]] for j in state["jobs"]
+                                if streams.get(j["id"]))
+        else:
+            live = state["live"]
+        key = (state["events"][-1:] if state["events"] else [], live, selected, self.search.text())
         if self.last_log == key:
             return
         self.last_log = key

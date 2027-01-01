@@ -268,6 +268,8 @@ class AssignmentTests(DesktopCase):
     def test_compact_task_fields_stay_accessible_across_resizes_and_paid_options(self):
         f = self.form
         self.home.go(1)
+        self.q.enabled.click()
+        self.case.pump()
         f.thread.select("thread")
         f.project.select(self.remote)
         f.title.setText("Review the saved chat")
@@ -276,6 +278,7 @@ class AssignmentTests(DesktopCase):
         f.api_only.setChecked(True)
         for width, height in [(980, 620), (1280, 725), (1400, 800), (1272, 920), (980, 620)]:
             self.case.win.resize(width, height)
+            self.q.editor.resize(min(width - 64, 650), height - 64)
             self.case.pump()
             self.assertGreaterEqual(f.prompt.height(), 65)
             self.assertEqual(f.project.currentData(), self.remote)

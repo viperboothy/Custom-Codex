@@ -101,8 +101,7 @@ def save_rule(run, identity, scope, title):
 def manage(ws, data):
     action = data["action"]
     stores = [ws.settings.setdefault("commandPermissions", {})]
-    if ws.active:
-        stores.append(ws.active.command_rules)
+    stores.extend(run.command_rules for run in ws.runs)
     if action == "reset":
         for rules in stores:
             rules.clear()

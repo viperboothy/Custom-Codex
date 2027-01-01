@@ -27,7 +27,7 @@ article{display:flex;flex-direction:column}article p{font-size:14px;min-height:6
 .file:hover{filter:brightness(1.08);text-decoration:none}.file:focus-visible{outline:3px solid #b2dbff}
 .notice{margin:18px 0 20px;font-size:14px}details{margin:10px 0;padding:14px 20px}summary{cursor:pointer;color:#d4e1ef}
 details p,details li{font-size:14px}footer{border-top:1px solid #283342;margin-top:25px;padding:18px 0 32px;flex-wrap:wrap;color:#96acc0;font-size:13px}
-details figure{margin:18px auto 8px;width:100%;max-width:940px}details figure img{box-shadow:none}
+details figure{margin:18px auto 8px;width:100%;max-width:940px}details figure img{margin:auto;width:auto;max-width:100%;box-shadow:none}
 code{font-size:13px;color:#d3e4fc} @media(max-width:870px){.grid{grid-template-columns:1fr}.two{flex-direction:column;align-items:flex-start;gap:24px;padding:27px 0}figure{width:100%}article p{min-height:0}.file{font-size:15px}nav a:first-child{display:none}}
 @media(max-width:430px){nav{display:none}.file{font-size:13px}.file small{font-size:11px}}
 @media(prefers-color-scheme:light){
@@ -53,7 +53,7 @@ def make_page():
     patch = PREFIX + "Update.zip"
     update_link = (f'<p class="notice"><b>Already using Custom Codex?</b> <a download href="{patch}">'
                    'Download the signed update ZIP</a>. Leave the ZIP intact, then select its folder in '
-                   '<b>Settings → Application updates</b>. From 3.0.2 you can also check GitHub Releases.</p>'
+                   '<b>Updates</b> in the footer. From 3.0.2 you can also check GitHub Releases.</p>'
                    if (OUTPUT / patch).is_file() else "")
     for title, instructions, choices in DESKTOP:
         html = "<article><h2>" + title + "</h2><p>" + instructions + "</p>"
@@ -82,13 +82,25 @@ def make_page():
 <p class="notice">The full desktop downloads are unsigned. Your computer may restrict them. The downloads include Python, Qt and Codex. Keep the extracted files together.</p>
 <details id="setup" open><summary>Getting started</summary><ol>
 <li>Launch the app, then sign in using the OpenAI page in your browser or continue with your existing Codex profile.</li>
-<li>Use <b>Theme</b> at sign-in, <b>Account → Appearance</b> or <b>Settings → Appearance</b> for Dark, Light or Follow system. The choice stays on this computer.</li>
+<li>Use <b>Theme</b> at sign-in or <b>Settings → Appearance</b> for Dark, Light or Follow system. The choice stays on this computer.</li>
 <li>Choose <b>Projects → New project</b> to set up a folder, chat draft, checklist and priority. Review folder billing and choose no task, a manual task, automatic resume or continuous development. Automatic work can start immediately if the queue is enabled.</li>
 <li>Choose <b>+ New chat</b> on a project, or use the <b>Project</b> picker in Chat. <b>Open in Chat</b> continues a selected conversation. Direct messages work with the queue off.</li>
 <li>For background work, select an existing project or add a folder. Choose <b>Continue in queue</b> or <b>New task here</b> and review the instructions.</li>
 <li>Choose manual start or <b>Run and auto-resume</b>, then click <b>Queue task</b>. For an active chat, use <b>Queue for later</b> and start it manually after the current turn ends.</li>
 <li>Keep the computer awake and the app running. You can enable background launch in Settings.</li></ol></details>
-<details open><summary>New in 3.0.3 · Check progress and update software</summary>
+<details open><summary>New in 3.0.4 · Schedule the queue</summary>
+<p><b>Queue → New task</b> opens the editor. Close it to keep a draft in this window. Use <b>Max running</b> to choose 1–8 independent tasks. The default is 1. The highest-priority eligible task gets the next free slot. Choose <b>Up next</b> to inspect the task and see why it waits.</p>
+<figure><img loading="lazy" src="{inline(HERE/'queue.png')}" alt="Task queue with a running task, upcoming work and one manual check"><figcaption>The editor opens separately so you can see the queue and output together.</figcaption></figure>
+<p>Click a task’s <b>Priority</b> to move it ahead or choose <b>Follow folder</b> to use the folder default. Tasks sharing a chat, checklist or overlapping folders take turns. Desktop tool tasks, individual Codex percentage caps and shared API budgets also restrict parallel use. Reducing the maximum lets active work finish.</p>
+<p><b>Pause after current tasks</b> stops new starts and lets current turns finish. <b>Needs me</b> collects approvals, manual starts and reviews. Select a paused task and choose <b>More → Lock for manual review</b> to block Auto and Run once. Releasing it leaves it paused.</p>
+<p><b>Schedule and limits</b> sets optional quiet hours and shared daily queue limits for Codex tokens, percentage points and estimated API costs. These start off. Quiet hours delay new starts. Daily limits request a stop at the first reported threshold. Usage may be delayed or include other account activity. A turn can exceed a limit. Daily queue limits reset at local midnight. Direct Chat and media are separate.</p>
+<figure><img loading="lazy" src="{inline(HERE/'schedule.png')}" alt="Optional overnight schedule and daily queue limits"><figcaption>Example settings with all three optional limits enabled.</figcaption></figure>
+</details>
+<details><summary>Settings and account</summary>
+<p>Choose <b>Settings</b> for appearance, notifications, archived chats and startup. <b>Account → Profile</b> opens the shared profile picker in Sync. Find Custom Codex and installed-program updates together under <b>Updates</b>.</p>
+<figure><img loading="lazy" src="{inline(HERE/'settings.png')}" alt="Settings with one theme picker and startup controls"><figcaption>App preferences and the local data location.</figcaption></figure>
+<figure><img loading="lazy" src="{inline(HERE/'account.png')}" alt="Account menu showing a sample account, profile and session controls"><figcaption>Disconnect just this app or sign out of the Codex profile on this computer.</figcaption></figure></details>
+<details><summary>Earlier in 3.0.3 · Check progress and update software</summary>
 <p>Choose <b>Projects → Verify completion</b> to see open items, check source files or run a trusted local test. Review the selected work before enabling Continuous development. A finished turn can still leave testing, approval or blocked items.</p>
 <p><b>Projects → Testing builds</b> prepares, updates and rolls back a local copy. Start with a self-contained program you built in a project subfolder or a preview manifest. Local tests and builds run as your OS user. Only run trusted projects.</p>
 <p><b>Updates</b> checks Custom Codex releases. New installations offer <code>viperboothy/Custom-Codex</code> on the stable channel. Automatic checks are off by default. Save drafts before choosing <b>Update and restart</b>. Review the queue after restarting.</p>
@@ -102,7 +114,6 @@ def make_page():
 <p>Use <b>Queue → Open chat</b> to watch replies as they arrive. The draft and older messages stay in place. With local sync enabled the visible conversation checks for new replies from another local window every 1–3 seconds.</p>
 <p>Active conversations stay blue in <b>Chat</b>. Click the count beside Chats or choose <b>In progress</b> in the list filter. Use <b>Open in queue</b> on a project to find its tasks.</p>
 <p>Click <b>Running</b> to jump to active work. In <b>Queue → Task settings</b>, save the model, priority, allowance, test requirements or new instructions for the next turn. Choose <b>More → Pause after this turn</b> to finish the current turn. <b>Pause now</b> interrupts it.</p>
-<figure><img loading="lazy" src="{inline(HERE/'queue.png')}" alt="Queue with an active task highlighted in blue and separate pause and settings actions"><figcaption>Running task and checklist progress in a sample queue</figcaption></figure>
 <p>Use <b>Queue → Open chat</b> to carry over compatible choices. Compare them in <b>Chat → Queue settings</b>. A new message still needs Send. Assigning a saved chat to a project leaves the working folder and billing rule intact.</p>
 <p>Review eligible commands outside the sandbox. Choose <b>Allow once</b> or remember that exact command and location for this run or project. Only remember trusted commands. Scripts can change. Use <b>Approvals</b> to revoke permissions, set a timeout or choose <b>Wait for me</b>. Stop all disables remembered commands. Payments and desktop controls keep separate checks.</p>
 <p><b>Monitor</b> shows active and waiting time, tasks needing attention, reports, CPU and memory use. The reserve forecast depends on recent allowance readings. Diagnostics omit paths and chat content. Review task reports before sharing them.</p>
@@ -122,7 +133,7 @@ def make_page():
 <p>Use <b>No project · General chat</b> for everyday questions. Choose <b>Paid API</b> for one message or <b>Paid API only</b> to stay on the API for this conversation. Press Enter to send and Shift + Enter for a new line.</p>
 <p>By default, review each paid send. With <b>Paid API only</b>, you can tick the box to remember approval for this chat. After the first successful reply, each send can charge your key. <b>Ask each time</b> revokes approval. Changing chats or billing settings, Stop all and quitting also reset it. Auto fallback and paid media keep separate approvals.</p>
 <p>For project work, choose a folder and review <b>Folder rules</b>. <b>Codex</b> can use your reserve. <b>Auto</b> protects it and offers the API at the folder’s threshold, or at confirmed 0% in general chat. An API-only folder limits Chat to paid turns. Chat never retries automatically.</p>
-<p>One turn runs at a time. You can read conversations already in the queue. Open a separate chat to send a new message. <b>Stop reply</b> interrupts only the current direct reply.</p>
+<p>Send direct messages when queue tasks are idle. You can read conversations already in the queue. Open a separate chat to send a new message. <b>Stop reply</b> interrupts only the current direct reply.</p>
 <figure><img loading="lazy" src="{inline(HERE/'chat.png')}" alt="Chat with a list of local conversations, a sample exchange and a draft"><figcaption>An active conversation stays highlighted while you read a different chat</figcaption></figure></details>
 <details><summary>Images and voice</summary>
 <p>Open <b>Images</b> to generate a PNG or edit a supplied picture. Use <b>Voice</b> to record a message, import audio or hear a reply. Generating, editing and transcribing each require a paid API confirmation and an eligible folder. Transcription fills a draft for review. Reading replies aloud uses local synthetic speech.</p></details>
@@ -134,7 +145,7 @@ def make_page():
 <p><b>Upgrading to 3.0?</b> The full desktop download includes the browser engine. The smaller signed code update needs a compatible installation and cannot install a new runtime. Save drafts and pause active work before replacing an older download.</p>
 <p>In 3.0.2, choose <b>Settings → Application updates → GitHub Releases</b>. Paste a public repository URL or enter <code>owner/repository</code>. Choose <b>Stable only</b> or include prereleases. Save the source to remember it. Use <b>Check now</b> to verify the matching signed update ZIP. Automatic notifications and preparing updates while idle are optional. The example below uses a fictional repository.</p>
 <figure style="max-width:580px"><img loading="lazy" src="{inline(HERE/'github.png')}" alt="GitHub Releases selected in Application updates"><figcaption>Use a repository that publishes signed Custom Codex updates</figcaption></figure>
-<p>Use <b>Settings → Application updates</b> to select a folder for intact signed update ZIPs. In version 3.0, select <b>Check now → Update safely</b> to prepare a verified queue copy before restarting. Review saved work before enabling the queue. Use <b>Run once</b> to continue a paused task.</p>
+<p>Use <b>Updates</b> in the footer to select a folder for intact signed update ZIPs. In version 3.0, select <b>Check now → Update safely</b> to prepare a verified queue copy before restarting. Review saved work before enabling the queue. Use <b>Run once</b> to continue a paused task.</p>
 <p><b>Queue recovery</b> saves local copies of prompts, events, project settings and links. Restore holds unfinished tasks for review. Back up your source files and Codex conversations separately.</p></details>
 <details><summary>Folder allowance and continuous development</summary>
 <p><b>Project health → API budget</b> sets optional per-folder daily and monthly limits in USD. They use estimated text costs in this app and reset on UTC boundaries. A turn can run past a limit. Review model prices first. Missing prices pause paid work. These limits also block paid media and Research in this folder. A limit never grants paid permission.</p>
@@ -149,7 +160,7 @@ def make_page():
 <p><b>Delete chat</b> permanently removes a Codex conversation and any child chats it spawned. Review the confirmation for linked finished tasks and activity. Finish or remove pending work first.</p></details>
 <details><summary>Automatic prepaid credit updates</summary>
 <p>Open <b>API Credit → Set</b> or <b>Update</b>, then <b>Set up reader</b>. The private setup page detects your browser. In Firefox choose <b>Install reader</b> and confirm in Violentmonkey. This third-party extension asks for access to all sites. Only install it if you trust it. For Chrome and Edge, copy the extensions address and reader folder path from the guide and use <b>Load unpacked</b>.</p>
-<p>Return to the setup page and let it check for the reader. Match the code and connect. Sign in to OpenAI, check the billing organization and select <b>Use this balance</b>. After a reading, choose <b>API Credit → Sync</b>. Temporary checks can read Billing about every 15 minutes and close their own tab. No Admin key is needed. Leave Chrome or Edge running, or make Firefox the default browser. Firefox may briefly come to the front. A sign-in screen, changed organization or interrupted check may leave a tab open and pause further visits.</p>
+<p>Return to the setup page and let it check for the reader. Match the code and connect. Sign in to OpenAI, check the billing organization and select <b>Use this balance</b>. After a reading, choose <b>API Credit → Reader</b>. Temporary checks can read Billing about every 15 minutes and close their own tab. No Admin key is needed. Leave Chrome or Edge running, or make Firefox the default browser. Firefox may briefly come to the front. A sign-in screen, changed organization or interrupted check may leave a tab open and pause further visits.</p>
 <p>Prefer to keep the browser closed? Enable <b>Estimate from costs</b> with cost reporting for the same organization and a fresh balance. Estimates show ≈ and can miss top-ups, refunds or expiry. You can toggle temporary checks independently. If checks say <b>pending</b>, your choice is saved. Update an older reader and choose <b>Open sync tab</b> once. Untick the box to cancel.</p></details>
 <details><summary>Compatibility and testing</summary>
 <p>Windows builds target recent 64-bit Windows. The Windows ARM64 build uses an x64 helper for browser features and requires Windows 11 with x64 emulation for those features. The macOS downloads cover Apple silicon and Intel. Linux x64 requires glibc 2.34 or later and ARM64 requires 2.39 or later. Linux desktop interaction also needs system Python with AT-SPI, GI and D-Bus bindings.</p>

@@ -575,44 +575,35 @@ class Access(Dialog):
 
 
 class Preferences(Dialog):
+    """Local app preferences. Account, billing and update controls have dedicated homes."""
     def __init__(self, parent):
-        super().__init__(parent, "Preferences", 505)
+        super().__init__(parent, "Settings", 510)
         self.ws = parent.ws
-        state = parent.state
-        settings = state["settings"]
-        self.settings = settings
+        self.settings = settings = parent.state["settings"]
         import appearance
-        self.theme = self.field("Appearance", Combo("Theme", appearance.OPTIONS, appearance.preference()))
-        self.profile = self.field("Profile for the queue", Combo("Queue profile",
-                       list(state["catalog"]), settings["profile"]))
-        self.hint("Only the selected profile runs. Switching resets desktop access and session keys. "
-                  "Remembered keys load only for the matching account and profile.")
+        self.theme = Combo("Theme", appearance.OPTIONS, appearance.preference())
+        self.body.addLayout(row(label("Appearance", "subhead"), 1, (self.theme, 2)))
+        self.body.addWidget(separator())
+        self.body.addWidget(label("Notifications & projects", "brand"))
         self.notify = QCheckBox("Show desktop notifications")
         self.notify.setChecked(settings["notify"])
-        self.archived = QCheckBox("Include archived chats in the project browser")
+        self.archived = QCheckBox("Include archived chats in Projects")
         self.archived.setChecked(settings.get("archived", False))
-        self.start = QCheckBox("Open in the background when I sign in to this computer")
-        self.start.setChecked(startup_file().is_file())
-        for box in (self.notify, self.archived, self.start):
-            self.body.addWidget(box)
-        self.hint("Background resume requires a remembered account, an enabled queue and an awake computer.")
-        self.updates = button("Application updates…", self.open_updates)
-        if not MAC:
-            self.body.addLayout(row(button("Add to application menu", self.create_link), self.updates))
-        else:
-            self.body.addWidget(self.updates)
-        from software_ui import SoftwareUpdates
-        self.programs = button("Installed programs…",lambda:parent.dialog(SoftwareUpdates),"compact")
-        self.body.addWidget(self.programs)
+        self.body.addWidget(self.notify)
+        self.body.addWidget(self.archived)
         self.body.addWidget(separator())
-        self.hint(f"Custom Codex {VERSION}  ·  Independent desktop client\nPrompts, replies and queue rules are stored locally in your OS user account.")
-        self.hint(str(self.ws.file.parent))
-
-    def open_updates(self):
-        from updates_ui import UpdateDialog
-        box = UpdateDialog(self.parent())
-        box.exec()
-        box.deleteLater()
+        self.body.addWidget(label("On this computer", "brand"))
+        self.start = QCheckBox("Open in the background when I sign in")
+        self.start.setChecked(startup_file().is_file())
+        self.body.addWidget(self.start)
+        self.hint("Automatic starts need a remembered account, an enabled queue and an awake computer.")
+        if not MAC:
+            self.body.addLayout(row(button("Add to application menu", self.create_link, "compact"), 1))
+        self.body.addWidget(separator())
+        self.body.addWidget(label(f"Custom Codex {VERSION}  ·  Independent desktop client", "subhead"))
+        location = label("Local data  ·  " + str(self.ws.file.parent), "muted", wrap=True, selectable=True)
+        location.setToolTip("Saved tasks, settings and conversation events for this computer")
+        self.body.addWidget(location)
 
     def create_link(self):
         try:
@@ -624,8 +615,6 @@ class Preferences(Dialog):
 
     def apply(self):
         settings = self.settings
-        if self.ws.active and self.profile.currentData() != settings["profile"]:
-            raise ValueError("Pause the running task before switching profiles.")
         import appearance
         if self.theme.currentData() != appearance.preference():
             appearance.set_mode(self.theme.currentData())
@@ -634,9 +623,8 @@ class Preferences(Dialog):
                 set_startup(self.start.isChecked())
             except Exception as exc:
                 raise ValueError("Could not change login launch. " + str(exc)) from None
-        if self.profile.currentData() != settings["profile"]:
-            self.parent().switch_profile(self.profile.currentData())
-        self.ws.change(dict(op="notifications", value=self.notify.isChecked()))
+        if self.notify.isChecked() != settings["notify"]:
+            self.ws.change(dict(op="notifications", value=self.notify.isChecked()))
         if self.archived.isChecked() != settings.get("archived", False):
             self.ws.change(dict(op="archived", value=self.archived.isChecked()))
 

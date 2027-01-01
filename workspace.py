@@ -1,4 +1,4 @@
-"""Durable serial queue. Only this process owns the queue and its approvals."""
+"""Durable, bounded task queue. Only this process owns the queue and its approvals."""
 from copy import deepcopy
 from contextlib import contextmanager
 import json
@@ -28,6 +28,7 @@ import approval_policy as approvals
 import task_control
 import task_stats
 import task_limits
+import queue_policy
 import release_plan
 import recovery
 from routing import priority_of
@@ -138,6 +139,9 @@ class Workspace:
             self.recovery_notice = recovery.verify_start(self.file, data)
             self.settings.update(data['settings'])
             self.jobs, self.events = data['jobs'], data['events']
+        self.settings.update(queue_policy.options(self.settings))
+        queue_policy.recover(self.settings)
+        self.shared_meter = task_limits.WindowMeter(None)
         inventory.migrate_queue_chats(self.settings, self.jobs)
         self.settings['appVersion'] = recovery.locations.VERSION
         # Preserve manually configured folders from older workspaces.
@@ -150,7 +154,7 @@ class Workspace:
         self.access = {'screen': False, 'input': False}
         self.limits, self.error, self.checked = None, '', 0
         self.threads, self.thread_error = [], ''
-        self.active = None
+        self.runs = ()
         self.media = None
         self.approvals = {}
         self.previews = set()
@@ -173,7 +177,6 @@ class Workspace:
         self.reload_threads = True
         self.closing = False
         self.monitor_client = None
-        self.live = ''
         self.next_poll = 0
         for job in self.jobs:
             if job['state'] == 'Running':
@@ -206,6 +209,50 @@ class Workspace:
         self.scan_thread = daemon(self.discover)
         self.monitor_thread = daemon(self.monitor)
 
+    @property
+    def active(self):
+        """Oldest runner, or None when the whole workspace is idle."""
+        return next(iter(self.runs), None)
+
+    @active.setter
+    def active(self, run):
+        # Foreground Chat owns the workspace exclusively.
+        self.runs = (run,) if run else ()
+
+    @property
+    def live(self):
+        return getattr(self.active, "live", "")
+
+    @live.setter
+    def live(self, value):
+        if self.active:
+            self.active.live = value
+
+    def run_for(self, job):
+        return next((r for r in self.runs if r.job is job), None)
+
+    def start_run(self, run):
+        self.runs += (run,)
+        try:
+            run.worker = self.worker = daemon(run.execute)
+        except RuntimeError:
+            self.end_run(run)
+            if run.job.get("direct"):
+                self.chat.pending = ""
+                raise ValueError("Could not start a Chat worker. Try again when resources are available.") from None
+            note = "Could not start a worker. Check available resources, then run the task again."
+            run.job.update(state="Review", runs=run.job["runs"] - 1)
+            task_stats.stop(run.job, "Review", note)
+            self.record(run.job, "Review", note)
+
+    def end_run(self, run):
+        self.runs = tuple(r for r in self.runs if r is not run)
+        for key, item in list(self.approvals.items()):
+            if item.get("owner") is run:
+                item.update(cancelled=True, allow=False)
+                item["ready"].set()
+                self.approvals.pop(key)
+
     def save(self):
         atomic_json(self.file, dict(settings=self.settings, jobs=self.jobs, events=self.events))
 
@@ -236,16 +283,23 @@ class Workspace:
 
     def visible_threads(self):
         """Expose a newly accepted queue thread while the full catalog catches up."""
-        run = self.active
-        if run and getattr(run, "turn", None) and not run.job.get("direct"):
+        active = {}
+        known = {t["id"]: t for t in self.threads}
+        for run in self.runs:
+            if not getattr(run, "turn", None) or run.job.get("direct"):
+                continue
             j = run.job
             profile, tid = j["profile"], j.get("thread")
-            if tid and profile == self.settings["profile"] and all(t["id"] != tid for t in self.threads):
-                project = self.settings["threadProjects"].get(profile, {}).get(tid, j.get("projectId"))
-                item = dict(id=tid, title=j["title"], cwd=j["folder"], profile=profile, project=project,
-                            updated=int(j.get("modified") or time.time()), active=True, lastTurn=run.turn,
-                            turn="inProgress", archived=False, model=j.get("codexModel", ""), effort=j.get("effort",""))
-                return [item, *self.threads]
+            if tid and profile == self.settings["profile"]:
+                item = known.get(tid)
+                if not item:
+                    project = self.settings["threadProjects"].get(profile, {}).get(tid, j.get("projectId"))
+                    item = dict(id=tid, title=j["title"], cwd=j["folder"], profile=profile, project=project,
+                                updated=int(j.get("modified") or time.time()), archived=False,
+                                model=j.get("codexModel", ""), effort=j.get("effort", ""))
+                active[tid] = dict(item, active=True, lastTurn=run.turn, turn="inProgress")
+        if active:
+            return [*active.values(), *(t for t in self.threads if t["id"] not in active)]
         return self.threads
 
     def view(self):
@@ -264,10 +318,24 @@ class Workspace:
             can_estimate = report['creditBase'] and (entry.get('source') != 'billing' or
                                                     (report['link']['estimate'] and not report['link']['live']))
             report['estimate'] = credit_estimate(entry, report, now) if can_estimate else None
-            jobs = []
+            jobs, upcoming = [], ""
+            streams = {r.job["id"]: getattr(r, "live", "") for r in self.runs if not r.job.get("direct")}
             for job in ordered(self.jobs, self.settings):
                 route = self.route(job, report)
-                jobs.append(dict(deepcopy(job), chatHold=self.chat_hold(job),
+                wait = queue_policy.waiting(self, job, route, report, now)
+                if job["state"] in PENDING:
+                    # With a single slot every writer will be gone by the next
+                    # start. In parallel mode the order of finishes is unknown.
+                    after_current = (len(streams) == self.settings["maxRunning"] == 1
+                                     and not queue_policy.waiting(self, job, route, report, now, ignore_running=True))
+                    if not upcoming and (not wait or after_current):
+                        upcoming = job["id"]
+                    if not wait and len(streams) >= self.settings["maxRunning"]:
+                        wait = "Waiting for a free slot"
+                    elif not wait and upcoming != job["id"]:
+                        wait = "Waiting for earlier tasks"
+                jobs.append(dict(deepcopy(job), chatHold=self.chat_hold(job), waitReason=wait,
+                                 needsMe=queue_policy.needs_me(job),
                                  rule=dict(project_rule(self.settings, job['profile'], job['folder']),
                                            priority=priority_of(job, self.settings)),
                                  route=route.source, reason=route.reason))
@@ -276,8 +344,11 @@ class Workspace:
             if threads is not self.threads:
                 profile = self.settings["profile"]
                 base = catalog.get(profile, {})
-                catalog[profile] = dict(base, threads=[threads[0], *base.get("threads", [])])
+                writing = {r.job.get("thread") for r in self.runs if getattr(r, "turn", None)}
+                catalog[profile] = dict(base, threads=[*(t for t in threads if t["id"] in writing),
+                    *(t for t in base.get("threads", []) if t["id"] not in writing)])
             return dict(settings=deepcopy(self.settings), jobs=jobs, events=list(self.events),
+                streams=streams, upNext=upcoming, quiet=queue_policy.quiet(self.settings, now),
                 chat=self.chat.view(), api=report, projectKey=bool(self._project_key), modelCheck=self.model_check,
                 vaultStatus=self.vault_status, savedKeys=sorted(self.saved_keys),
                 access=self.access.copy(), limits=deepcopy(self.limits), error=self.error, checked=self.checked,
@@ -303,10 +374,12 @@ class Workspace:
         return ''
 
     def route(self, job, report=None):
+        if job.get("ownerHold"):
+            return Route("", "Manual review only · automatic starts locked")
         if job.get("limitComplete"):
             return Route("", "Accept the finished result in Task limits")
-        active_paid = bool(self.active and self.active.job is job and getattr(self.active, "meter", None)
-                           and self.active.meter.day)
+        run = self.run_for(job)
+        active_paid = bool(run and getattr(run, "meter", None) and run.meter.day)
         if reason := task_limits.reached(job, in_flight=active_paid):
             return Route("", reason)
         hold = self.chat_hold(job)
@@ -335,6 +408,9 @@ class Workspace:
             return Route('', reason)
         if route.source == 'api' and (reason := project_spend.hold(self.settings, job)):
             return Route('', reason)
+        if route.source and not job.get("direct"):
+            if reason := queue_policy.daily_hold(self.settings, route.source, job):
+                return Route("", reason)
         return route
 
     def set_project(self, profile, folder, priority, fallback, record=True):
@@ -351,11 +427,11 @@ class Workspace:
         policies[folder] = {'priority': priority, 'fallback': fallback}
         if folder not in self.settings['folders']:
             self.settings['folders'].append(folder)
-        if (self.active and self.active.job['folder'] == folder and self.active.source == 'api'
-                and self.active.job['profile'] == profile):
-            if (fallback == 'never' or (not api_only(self.active.job, self.settings)
-                    and not permits_fallback(fallback, self.active.trigger))):
-                self.active.cancel()
+        for run in self.runs:
+            if run.job['folder'] == folder and run.source == 'api' and run.job['profile'] == profile:
+                if (fallback == 'never' or (not api_only(run.job, self.settings)
+                        and not permits_fallback(fallback, run.trigger))):
+                    run.cancel()
         self.refresh = True
         if record:
             self.record(None, 'Project settings', f'{folder} · {priority} · {FALLBACKS[fallback]}')
@@ -675,8 +751,10 @@ class Workspace:
 
     def _apply_api(self, model, budget, project_key, admin_key, check, saved):
         self.chat.forget_payment()
-        if self.active and self.active.source == 'api' and project_key is not None:
-            self.active.cancel()
+        if project_key is not None:
+            for run in self.runs:
+                if run.source == 'api':
+                    run.cancel()
         if saved or self.saved_keys:
             scope = self._scope()
             selected = self.settings.setdefault('keyStorage', {})
@@ -784,9 +862,7 @@ class Workspace:
             job['memory'] = memory_context(self, job)
             job['projectGuide'] = release_plan.data(self.settings, job).get("instructions","")
             self.chat.pending = visible_prompt(job)
-            self.live = ''
-            self.active = DirectRun(self, job)
-            self.worker = daemon(self.active.execute)
+            self.start_run(DirectRun(self, job))
 
     def stop_message(self):
         with self.lock:
@@ -1098,6 +1174,23 @@ class Workspace:
                                         and data.get('remember') is True)
                 item['ready'].set()
                 return
+            elif op == 'queue_policy':
+                before = queue_policy.options(self.settings)
+                if 'expected' in data and data['expected'] != before:
+                    raise ValueError('Queue settings changed. Reopen the dialog.')
+                selected = queue_policy.options(self.settings, data)
+                self.settings.update(selected)
+                try:
+                    self.save()
+                except OSError:
+                    self.settings.update(before)
+                    raise
+                queue_policy.enforce(self)
+                self.refresh = True
+                self.record(None, 'Queue settings', f"Up to {selected['maxRunning']} simultaneous tasks.")
+            elif op == 'drain':
+                self.settings['enabled'] = False
+                self.record(None, 'Queue', 'New starts paused. Current turns can finish.')
             elif op == 'stop':
                 self.close_previews()
                 self.sync.lock()
@@ -1106,12 +1199,11 @@ class Workspace:
                 self.settings['enabled'] = False
                 self.clear_api(keep_saved=True)
                 self.access = {'screen': False, 'input': False}
-                if self.active:
-                    self.active.cancel()
+                for run in self.runs:
+                    run.cancel()
+                    run.command_rules.clear()
                 for command in self.settings.get("commandPermissions", {}).values():
                     command["enabled"] = False
-                if self.active:
-                    self.active.command_rules.clear()
                 self.record(None, 'Stopped', 'Queue stopped. Desktop access revoked. Saved commands disabled. Session-only keys cleared.'
                             + (' Remembered keys kept.' if self.saved_keys else ''))
             elif op == 'enable':
@@ -1125,6 +1217,22 @@ class Workspace:
                 if op == "queue_project":
                     self.assign_queue_project(job, data)
                     return
+                if op == "owner_hold":
+                    value = data.get("value")
+                    if (type(value) is not bool or job['profile'] != self.settings['profile']
+                            or job["state"] != "Paused" or job.get("nextSettings") or job.get("limitComplete")
+                            or job.get("ownerHold", False) == value):
+                        raise ValueError("Select a paused task with no pending changes in this profile.")
+                    if value:
+                        job.update(ownerHold=True, auto=False, once=False, unattended=False)
+                    else:
+                        job.pop("ownerHold", None)
+                    job["editVersion"] = job.get("editVersion", 0) + 1
+                    self.record(job, "Manual review", "Locked for the owner. No starts allowed." if value else
+                                "Manual hold removed. This task is still paused.")
+                    return
+                if job.get("ownerHold") and op not in ("up", "down", "remove"):
+                    raise ValueError("Locked for manual review. Release the hold from More first.")
                 if op in ('configure', 'duplicate', 'pause_after', 'clear_changes', 'task_spend', 'task_limits'):
                     before = deepcopy(job)
                     events = self.events.copy()
@@ -1136,16 +1244,16 @@ class Workspace:
                         self.events = events
                         raise
                     if op in ("configure", "task_limits", "task_spend"):
-                        if self.active and self.active.job is job:
-                            self.active.enforce_limits()
+                        if run := self.run_for(job):
+                            run.enforce_limits()
                         self.refresh = True
                     self.wake.set()
                     return
                 if op in ('up', 'down'):
                     self._move(job, 1 if op == 'down' else -1)
                 elif op == 'pause':
-                    if self.active and self.active.job == job:
-                        self.active.cancel()
+                    if run := self.run_for(job):
+                        run.cancel()
                     elif job['state'] in PENDING:
                         job['waitingSeconds'] = task_stats.durations(job)[1]
                         job.pop('queuedAt', None)
@@ -1218,7 +1326,7 @@ class Workspace:
                         if data.get('report') != job.get('webReport') or job['state'] not in ('Review', 'Paused'):
                             raise ValueError('The report changed. Review the task again.')
                     if self.settings['profile'] != job['profile']:
-                        raise ValueError('Select the matching profile in Preferences.')
+                        raise ValueError('Choose the matching profile under Account → Profile.')
                     if not self.settings['enabled']:
                         raise ValueError('Enable the queue first.')
                     if hold := self.chat_hold(job):
@@ -1264,8 +1372,9 @@ class Workspace:
             self.credit_link.close()
             self.chat.reset()
             self.clear_api()
-            if self.active:
-                self.active.cancel()
+            workers = [getattr(r, "worker", None) for r in self.runs]
+            for run in self.runs:
+                run.cancel()
             client = self.monitor_client
             scanner = self.scan_client
             self.wake.set()
@@ -1274,7 +1383,7 @@ class Workspace:
             client.close()
         if scanner:
             scanner.close()
-        for thread in (self.worker, self.monitor_thread, self.scan_thread, self.deleting):
+        for thread in (*workers, self.monitor_thread, self.scan_thread, self.deleting):
             if thread and thread is not threading.current_thread():
                 thread.join(timeout=3)
 
@@ -1292,8 +1401,8 @@ class Workspace:
             self.chat.reset()
             self.clear_api()
             self.access.update(screen=False, input=False)
-            if self.active:
-                self.active.cancel()
+            for run in self.runs:
+                run.cancel()
             self.wake.set()
             self.scan.set()
 
@@ -1410,9 +1519,10 @@ class Workspace:
                     limits = client.limits()
                 except Exception as exc:
                     with self.lock:
-                        if (profile == self.settings["profile"] and self.active and self.active.source == "codex"
-                                and self.active.job.get("limitPercent")):
-                            self.active.sample_allowance(None)
+                        if profile == self.settings["profile"]:
+                            for run in self.runs:
+                                if run.source == "codex" and (run.job.get("limitPercent") or self.settings["dailyPercent"]):
+                                    run.sample_allowance(None)
                     # Explicit API-only work needs a verified account but does not
                     # depend on an included-usage reading. Auto fallback still does.
                     with self.lock:
@@ -1432,7 +1542,7 @@ class Workspace:
                     held = allowance(limits, self.settings['reserve']) != 'available'
                     self.next_poll = self.checked + (60 if held else 180)
                     for w in limits['windows']:
-                        if w['reset'] and w['reset'] > self.checked:
+                        if w.get('reset') and w['reset'] > self.checked:
                             self.next_poll = min(self.next_poll, w['reset'] + 3)
                     self.schedule(profile)
             except Exception as exc:
@@ -1449,18 +1559,23 @@ class Workspace:
     def schedule(self, profile):
         if self.closing or self.account_changed or profile != self.settings['profile']:
             return
-        if self.media or not self.settings['enabled'] or (self.active and self.active.job.get('direct')):
-            # A personal turn still refreshes allowance. Do not advance,
-            # reorder or trigger notifications for a stopped queue.
+        if self.media or (self.active and self.active.job.get('direct')):
             return
         status = allowance(self.limits, self.settings['reserve'])
-        if self.active and self.active.source == "codex":
-            self.active.sample_allowance(self.limits)
-        if self.active and self.active.source == 'codex' and status in ('reserved', 'empty'):
-            self.active.hold_for_limit('Personal reserve reached.' if status == 'reserved'
+        for run in self.runs:
+            if run.source == 'codex':
+                run.sample_allowance(self.limits)
+                if status in ('reserved', 'empty'):
+                    run.hold_for_limit('Personal reserve reached.' if status == 'reserved'
                                        else 'Codex allowance exhausted.')
+        queue_policy.enforce(self)
+        now = time.time()
+        self.next_poll = min(self.next_poll, queue_policy.next_check(self.settings, now))
+        if not self.settings['enabled']:
+            # Drain only affects new turns. Reserve protection must stay live.
+            self.poll_active()
+            return
         report = self.api.snapshot(self.settings['budget'])
-        candidate = None
         for job in ordered(self.jobs, self.settings):
             if job['profile'] != profile or job['state'] not in PENDING:
                 continue
@@ -1484,25 +1599,29 @@ class Workspace:
             if job['state'] != 'Ready' or job.get('readySource') != route.source:
                 job.update(state='Ready', readySource=route.source)
                 self.record(job, 'Ready', route.reason, True)
-            if not candidate and (job['auto'] or job['once']):
-                candidate = job
-        if candidate and self.settings['enabled'] and not self.active and not self.deleting and not self.maintenance:
-            source = candidate['readySource']
-            candidate.update(state='Running', once=False, runs=candidate['runs'] + 1, source=source)
-            task_stats.start(candidate, self.limits)
-            self.active = Run(self, candidate, source)
-            action = 'Resuming' if candidate['thread'] else 'Starting'
+            if (len(self.runs) >= self.settings["maxRunning"]
+                    or queue_policy.waiting(self, job, route, report, time.time())):
+                continue
+            source = route.source
+            job.update(state='Running', once=False, runs=job['runs'] + 1, source=source)
+            task_stats.start(job, self.limits)
+            action = 'Resuming' if job['thread'] else 'Starting'
             description = 'Paid API · ' + self.settings['apiModel'] if source == 'api' else 'Codex'
-            if source == 'codex' and candidate.get('selectedModel'):
-                description += ' · ' + candidate['selectedModel']
-                if candidate.get('effort'):
-                    description += ' · ' + candidate['effort']
-            self.record(candidate, action, description + ' · ' + candidate['folder'], source == 'api')
-            self.worker = daemon(self.active.execute)
-        if self.active and self.active.source == 'codex':
-            delay = 10 if self.active.job.get("limitPercent") else (20 if self.settings['reserve'] else 60)
-            self.next_poll = min(self.next_poll, time.time() + delay)
+            if source == 'codex' and job.get('selectedModel'):
+                description += ' · ' + job['selectedModel']
+                if job.get('effort'):
+                    description += ' · ' + job['effort']
+            self.record(job, action, description + ' · ' + job['folder'], source == 'api')
+            self.start_run(Run(self, job, source))
+        self.poll_active()
         self.save()
+
+    def poll_active(self):
+        for run in self.runs:
+            if run.source == 'codex':
+                percent = run.job.get("limitPercent") or self.settings["dailyPercent"]
+                delay = 10 if percent else (20 if self.settings['reserve'] else 60)
+                self.next_poll = min(self.next_poll, time.time() + delay)
 
 
 class Run:
@@ -1527,6 +1646,9 @@ class Run:
         self.usage_mark = None
         self.task_stop = ""
         self.submitting = False
+        self.live = ""
+        self.worker = None
+        self.usage_day = ""
 
     def enforce_limits(self):
         """Trip the task stop before any reserve, retry or paid fallback can run."""
@@ -1546,10 +1668,18 @@ class Run:
             return
         previous = dict(self.job.get("codexDrops", {}))
         valid = self.window_meter.update(self.job, limits)
-        if not valid and self.job.get("limitPercent"):
-            self.job["missingAllowance"] = True
+        row = queue_policy.ledger(self.ws.settings)
+        before = dict(row.get("codexDrops", {}))
+        if not valid:
+            if self.job.get("limitPercent"):
+                self.job["missingAllowance"] = True
+            if self.ws.settings["dailyPercent"]:
+                row["missingAllowance"] = True
+        else:
+            self.ws.shared_meter.update(row, limits)
         self.enforce_limits()
-        if not self.task_stop and self.job.get("limitPercent") and previous != self.job.get("codexDrops", {}):
+        queue_policy.enforce(self.ws)
+        if not valid or previous != self.job.get("codexDrops", {}) or before != row.get("codexDrops", {}):
             self.ws.save()
 
     def use_tokens(self, usage):
@@ -1561,6 +1691,7 @@ class Run:
         total = totals.get("totalTokens") if isinstance(totals, dict) else None
         if (type(n) is not int or type(total) is not int or not 0 <= n <= total < 10**14
                 or (self.usage_mark is not None and total < self.usage_mark)):
+            queue_policy.ledger(self.ws.settings)["missingTokens"] = True
             if self.job.get("limitTokens"):
                 self.job["missingTokens"] = True
         elif total != self.usage_mark and n:
@@ -1571,12 +1702,16 @@ class Run:
             self.usage_mark = total
             self.job["turnTokens"] = self.job.get("turnTokens", 0) + n
             self.job["codexTokens"] = self.job.get("codexTokens", 0) + n
+            row = queue_policy.ledger(self.ws.settings)
+            row["codexTokens"] = row.get("codexTokens", 0) + n
         self.enforce_limits()
-        if self.job.get("limitTokens"):
-            self.ws.save()
+        queue_policy.enforce(self.ws)
+        self.ws.save()
 
     def revoke_controls(self):
         for item in self.ws.approvals.values():
+            if item.get('owner', self) is not self:
+                continue
             item['cancelled'] = True
             item['allow'] = False
             item['ready'].set()
@@ -1605,7 +1740,7 @@ class Run:
         self.client.pause_at_reserve(self.job['thread'], self.turn, self.finished)
 
     def check(self):
-        if self.cancelled or self.ws.active is not self:
+        if self.cancelled or self not in self.ws.runs:
             raise ValueError('Task stopped.')
 
     def approve(self, label, detail, *, payment=False, command=None):
@@ -1624,7 +1759,7 @@ class Run:
                 return True
             timeout = 110 if payment else policy["timeout"]
             now = time.time()
-            item = {'public': {'id': key, 'title': label, 'detail': detail, 'job': job['title'],
+            item = {'owner': self, 'public': {'id': key, 'jobId': job.get('id', ''), 'title': label, 'detail': detail, 'job': job['title'],
                                'deadline': now + timeout if timeout else 0},
                     'expires': time.monotonic() + timeout if timeout else 0,
                     'allow': False, 'ready': threading.Event()}
@@ -1645,7 +1780,7 @@ class Run:
                 start = job.pop("waitingSince", now)
                 job["approvalSeconds"] = job.get("approvalSeconds", 0) + max(0, time.time() - start)
                 job["heartbeat"] = time.time()
-            cancelled = self.cancelled or self.hold or item.get("cancelled") or ws.active is not self
+            cancelled = self.cancelled or self.hold or item.get("cancelled") or self not in ws.runs
             accepted = bool(answered and item["allow"] and not cancelled)
             rule = None
             if accepted and command and item.get("scope", "once") != "once":
@@ -1732,7 +1867,7 @@ class Run:
     def listen(self, server):
         if not WINDOWS:
             server.settimeout(1)
-        while self.ws.active is self and not self.cancelled:
+        while self in self.ws.runs and not self.cancelled:
             try:
                 conn = server.accept() if WINDOWS else server.accept()[0]
             except socket.timeout:
@@ -1754,7 +1889,7 @@ class Run:
                 except Exception as exc:
                     reply = {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
                     with self.lock:
-                        if self.ws.active is self:
+                        if self in self.ws.runs:
                             self.ws.record(self.job, 'Desktop unavailable', str(exc))
                 try:
                     if WINDOWS:
@@ -1813,7 +1948,7 @@ class Run:
             self.post = True
             if self.meter:
                 self.meter.finish(state == 'Done')
-            read_final = (self.source == "codex" and self.job.get("limitPercent")
+            read_final = (self.source == "codex" and (self.job.get("limitPercent") or self.ws.settings["dailyPercent"])
                           and not self.hold and not self.job.get("direct"))
         if read_final:
             # Recheck the account before allowing a short checklist item to
@@ -1887,6 +2022,10 @@ class Run:
                     usage = p.get('tokenUsage', {})
                     if self.meter:
                         self.meter.update(usage)
+                        if not self.job.get("direct") and not self.meter.valid:
+                            queue_policy.ledger(self.ws.settings)["missingCost"] = True
+                            queue_policy.enforce(self.ws)
+                            self.ws.save()
                         if self.job.get("limitUSD") and not self.meter.valid:
                             self.meter.finish(False)
                         self.enforce_limits()
@@ -1905,7 +2044,7 @@ class Run:
                 if p.get('turnId') and not same_turn:
                     continue
                 if method == 'item/agentMessage/delta':
-                    self.ws.live = (self.ws.live + p.get('delta', ''))[-20000:]
+                    self.live = (self.live + p.get('delta', ''))[-20000:]
                 if method == 'item/completed' and item.get('type') == 'agentMessage':
                     if (self.job.get('continuous') and p.get('turnId') == self.turn
                             and item.get('phase') in (None, 'final_answer')):
@@ -1921,7 +2060,7 @@ class Run:
                     if text and not self.job.get("direct"):
                         self.chat_rows.append(("Codex", text))
                     self.ws.record(self.job, 'Codex', text)
-                    self.ws.live = ''
+                    self.live = ''
                 if method == 'item/started' and item.get('type') == 'webSearch' and self.job.get('direct'):
                     self.ws.record(self.job, 'Action', 'Searching the web · ' + (item.get('query') or ''))
                 if method == 'item/started' and item.get('type') in ('commandExecution','fileChange','mcpToolCall'):
@@ -2011,7 +2150,9 @@ class Run:
                     # Compute queue context at dispatch. Never put notes in the durable job or event log.
                     guide = release_plan.data(ws.settings, job).get("instructions","")
                     params = turn_params(dict(job, memory=memory_context(ws, job), projectGuide=guide), thread, prompt, self.source)
+                    queue_policy.begin(self)
                     self.starting_payment()
+                    ws.save()
                     self.window_meter = task_limits.WindowMeter(ws.limits)
                     self.submitting = True
                     if job.get('fixPending'):
@@ -2083,10 +2224,11 @@ class Run:
                 if job.get("unattended") or job.get("reportEnabled"):
                     job["lastReport"] = task_stats.report(job, ws.events)[:40000]
                 ws.chat.finish_queue(self)
-                ws.active, ws.live = None, ''
+                queue_policy.finish(self)
+                ws.end_run(self)
+                queue_policy.enforce(ws)
                 ws.catalog_revision += 1
                 ws.scan.set()
-                ws.approvals.clear()
                 if self.source == 'api' and self.turn:
                     ws.refresh_paid_usage()
                 ws.refresh = ws.reload_threads = True
@@ -2259,8 +2401,7 @@ class DirectRun(Run):
                                 and ws.chat.thread == job['thread'] and self._policy() == policy):
                             ws.chat.paid_approval = (job['thread'], policy)
                         ws.sync.completed(job['id'])
-                ws.active, ws.live = None, ''
-                ws.approvals.clear()
+                ws.end_run(self)
                 if not ws.closing and not ws.account_changed:
                     if self.source == 'api' and requested:
                         ws.refresh_paid_usage()

@@ -282,9 +282,8 @@ class Home(QWidget):
         self.note("Chat deleted" if target.kind == "chat" else "Project removed. Files and chats kept.")
 
     def compose(self, project, thread=None, browse=False):
-        if self.queue.composer.prepare(project, thread, browse):
-            self.go(1)
-            self.queue.composer.prompt.setFocus()
+        if (project is None and not thread and not browse) or self.queue.composer.prepare(project, thread, browse):
+            self.queue.open_editor()
 
     def change(self, op, **kwargs):
         if op=="refresh":
@@ -316,15 +315,17 @@ class Home(QWidget):
     def account_menu(self):
         owner = self.ws.owner
         menu = QMenu(self)
-        for txt in [owner.email or "ChatGPT account", owner.workspace, owner.plan.title() + "  ·  " +
-                    self.state["settings"]["profile"]]:
+        profile = self.state["settings"]["profile"]
+        lines = [owner.email or "ChatGPT account", "  ·  ".join(dict.fromkeys(
+                 text for text in (owner.workspace, owner.plan.title()) if text))]
+        for txt in dict.fromkeys(lines):
             if txt:
                 menu.addAction(txt.replace("&", "&&")).setEnabled(False)
         menu.addSeparator()
-        from appearance import menu as theme_menu
-        menu.addMenu(theme_menu(menu))
+        menu.addAction("Profile  ·  " + profile.replace("&", "&&") + "…", self.sync_apps)
+        menu.addSeparator()
         menu.addAction("Disconnect this app", lambda: self.host.disconnect_account(False))
-        menu.addAction("Sign out of Codex…", lambda: self.host.disconnect_account(True))
+        menu.addAction("Sign out of Codex on this PC…", lambda: self.host.disconnect_account(True))
         menu.addSeparator()
         menu.addAction("Quit Custom Codex", self.host.quit_requested)
         menu.popup(self.account.mapToGlobal(self.account.rect().bottomLeft()))
@@ -471,7 +472,7 @@ class Home(QWidget):
         entry, estimate = report.get("credit"), report.get("estimate")
         link = report.get("link", {})
         paired = link.get("paired")
-        self.credit.manage.setText("Sync" if paired or link.get("setup") else "Update" if entry else "Set")
+        self.credit.manage.setText("Reader" if paired or link.get("setup") else "Update" if entry else "Set")
         self.credit.headline.setText("API CREDIT")
         if entry:
             saved_at = now_text(entry["saved"])
@@ -493,7 +494,7 @@ class Home(QWidget):
                 if self.height() < 674:
                     self.credit.headline.setText("SAVED CREDIT")
         elif paired or link.get("setup"):
-            self.credit.set("Waiting", "Open Sync for details", link["message"])
+            self.credit.set("Waiting", "Open Reader for details", link["message"])
         else:
             self.credit.set("—", "Set up credit reader", "Sync the displayed balance from OpenAI Billing or enter it manually.")
         apps = s["access"]["input"]
@@ -502,7 +503,7 @@ class Home(QWidget):
                   "Screenshots" if screen else "Off")
         self.pc.set(detail, (str(len(settings["apps"])) + " selected   ·   " if apps else "") +
                     ("Ask first" if apps or screen else "Approval required"))
-        can_stop = settings["enabled"] or s["chat"]["busy"] or bool(self.ws.media)
+        can_stop = settings["enabled"] or s["chat"]["busy"] or bool(self.ws.media or self.ws.runs)
         label = "Stop all" if can_stop else "Enable queue"
         self.stop.setToolTip("Stop tasks and clear desktop access and session-only keys. Saved keys stay." if can_stop
                              else "Enable dispatch. Manual tasks wait for Run once.")
@@ -522,7 +523,11 @@ class Home(QWidget):
         elif s["chat"]["busy"]:
             text = "Direct chat running   ·   " + ("Queue enabled" if settings["enabled"] else "Queue stopped")
         elif not settings["enabled"]:
-            text = "Queue stopped"
+            text = "Finishing current turns · new starts paused" if active else "Queue stopped"
+        elif len(s.get("streams", {})) > 1:
+            text = f"{len(s['streams'])} tasks running"
+        elif s.get("quiet") and not active:
+            text = s["quiet"]
         elif active:
             text = ("Paid API running" if active.get("source") == "api" else "Running") + "   ·   " + active["title"]
         elif s["error"]:
@@ -549,6 +554,10 @@ class Home(QWidget):
                 self.host.lost_account()
                 return
             self.show_metrics()
+            sharing = s["chat"]["thread"] in self.ws.sync.active
+            self.sync_button.setText("Sync •" if sharing else "Sync")
+            self.sync_button.setToolTip(("Sharing new replies until locked or paused.\n" if sharing else "") +
+                                        (self.ws.sync.status or "Sync with local Codex, ChatGPT and other computers"))
             self.dashboard.refresh(s)
             self.queue.refresh(s, self.dashboard.projects)
             if self.pages.currentIndex() == 2:
@@ -557,7 +566,7 @@ class Home(QWidget):
                 self.chat.refresh(s, self.dashboard.projects)
             if s["approvals"]:
                 request = s["approvals"][0]
-                clipped(self.approval_text, request["title"] + "   ·   " + remaining(request))
+                clipped(self.approval_text, request["job"] + "   ·   " + request["title"] + "   ·   " + remaining(request))
                 if self.last_approval != request["id"]:
                     self.last_approval = request["id"]
                     QApplication.alert(self.host, 10000)

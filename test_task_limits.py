@@ -323,6 +323,8 @@ class LimitWidgets(test_queue_projects.DesktopCase):
 
     def test_compact_queue_create_track_edit_cancel_and_reset(self):
         self.home.go(1)
+        self.q.enabled.click()
+        self.case.pump()
         f = self.form
         f.thread.select("thread")
         f.auto.setChecked(False)

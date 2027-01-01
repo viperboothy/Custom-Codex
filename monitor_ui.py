@@ -244,8 +244,9 @@ class Monitor(Dialog):
         clipped(self.eta, forecast(s))
         events=[e for e in s["events"] if j and e["job"]==j["id"]]
         rows=[stamp(e["time"])+"  ·  "+e["kind"]+"\n"+e["text"][:450] for e in events[-60:]]
-        if j and j["state"]=="Running" and s["live"]:
-            rows.append("Live output\n"+s["live"][-720:])
+        stream = s.get("streams", {}).get(j["id"], "" if "streams" in s else s["live"]) if j else ""
+        if j and j["state"]=="Running" and stream:
+            rows.append("Live output\n"+stream[-720:])
         update_output(self.activity,"\n\n".join(reversed(rows)))
         items=(j.get("approved") or j.get("plan") or []) if j else []
         n=sum(i["status"]=="completed" for i in items)

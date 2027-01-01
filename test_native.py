@@ -276,7 +276,7 @@ class NativeTests(unittest.TestCase):
             self.pump()
             self.assertEqual(box.value.text(), "$43.21")
             self.assertEqual(self.home.credit.value.text(), "$43.21")
-            self.assertEqual(self.home.credit.manage.text(),"Sync")
+            self.assertEqual(self.home.credit.manage.text(),"Reader")
             self.assertIn("Read from", box.caption.text())
             self.assertNotIn("43.21", self.home.api.value.text())
             link.seen -= 600
@@ -1140,6 +1140,9 @@ class NativeTests(unittest.TestCase):
         self.assertLessEqual(self.win.width(),980)
         self.assertTrue(self.dash.resume.visibleRegion().contains(self.dash.resume.rect().center()))
         self.home.go(1)
+        self.pump()
+        self.assertFalse(self.home.queue.composer.isVisible())
+        self.home.queue.enabled.click()
         self.pump()
         submit = self.home.queue.composer.send
         self.assertTrue(submit.visibleRegion().contains(submit.rect().center()))

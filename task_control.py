@@ -184,7 +184,7 @@ def operate(ws, job, data):
             job.update(state="Done", once=False)
             note = "Completed result accepted. No new turn was started."
         else:
-            if job["state"] == "Running" and (not ws.active or ws.active.job is not job):
+            if job["state"] == "Running" and ws.run_for(job) is None:
                 raise ValueError("This run changed. Open Task limits again.")
             if data.get("acceptUnknown") and job["state"] != "Running":
                 job.pop("missingTokens", None)
@@ -217,7 +217,7 @@ def operate(ws, job, data):
             job.pop("pendingRule", None)
             note = "Settings saved. The current start state is unchanged."
     elif op == "pause_after":
-        if job["state"] != "Running" or ws.active is None or ws.active.job is not job:
+        if job["state"] != "Running" or ws.run_for(job) is None:
             raise ValueError("This task is no longer running.")
         job["pauseAfter"] = not job.get("pauseAfter")
         note = "Will pause after this turn. Completed work stays complete." if job["pauseAfter"] else "Pause cancelled."

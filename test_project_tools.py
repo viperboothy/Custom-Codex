@@ -650,6 +650,7 @@ class ToolWidgets(unittest.TestCase):
         from check_controls import chat_menu
 
         self.home.go(1)
+        self.home.queue.enabled.click()
         self.case.pump()
         form = self.home.queue.composer
         form.ensure_folder(self.folder)

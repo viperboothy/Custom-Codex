@@ -293,5 +293,4 @@ class Completion(TaskDialog):
            "data. Stop for missing approvals, physical tests, deployment or publication. Report evidence and "
            "leave unverified work open.")
         self.accept()
-        self.home.go(1)
-        composer.prompt.setFocus()
+        self.home.queue.open_editor()

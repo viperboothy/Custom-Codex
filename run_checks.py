@@ -82,7 +82,7 @@ class Checks:
                 folder,
                 self.store,
                 "Before " + ("Chat" if job.get("direct") else f"run {job['runs']}"),
-                lambda: run.cancelled or run.ws.active is not run,
+                lambda: run.cancelled or run not in run.ws.runs,
             )
             from project_history import summary, original
             if isinstance(point, Path):

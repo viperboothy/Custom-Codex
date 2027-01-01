@@ -5,16 +5,19 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import time
 from uuid import uuid4
 import zipfile
 
 import locations
 import task_limits
+import queue_policy
 from locations import atomic_json
 
 MAX_BYTES = 96*1024*1024
 HISTORY = 8
+_snapshot_lock = threading.Lock()
 
 
 class DamagedQueue(ValueError):
@@ -32,10 +35,10 @@ def identity(queue):
             "dependsOn", "continuous", "approved", "taskPriority", *task_limits.FIELDS, "approvalPolicy",
             "codexTokens", "codexDrops", "spentMicros", "unpricedTurns", "limitReason", "limitComplete",
             "missingAllowance", "missingTokens",
-            "unattended", "testCommand", "nextSettings", "instructions", "milestone")
+            "ownerHold", "unattended", "testCommand", "nextSettings", "instructions", "milestone")
     return dict(tasks=[{key: j.get(key) for key in keys} for j in queue["jobs"]],
                 policies={key: queue["settings"].get(key) for key in
-                          ("reserve", "apiModel", "budget", "releasePlans", "permissionPolicy")},
+                          ("reserve", "apiModel", "budget", "releasePlans", "permissionPolicy", *queue_policy.DEFAULTS, "queueUsage")},
                 projects=queue["settings"].get("projects",{}),
                 added=queue["settings"].get("addedProjects",{}),
                 assigned=queue["settings"].get("threadProjects",{}),
@@ -51,10 +54,14 @@ def read_queue(raw):
         if not isinstance(state["settings"],dict) or not isinstance(state["events"],list) or not isinstance(state["jobs"],list):
             raise ValueError
         identity(state)
+        queue_policy.validate(state["settings"])
         if len(set(j["id"] for j in state["jobs"])) != len(state["jobs"]):
             raise ValueError
         for j in state["jobs"]:
             task_limits.values(j)
+            if type(j.get("ownerHold", False)) is not bool or (j.get("ownerHold") and
+                    (j.get("auto") or j.get("once") or j["state"] != "Paused")):
+                raise ValueError
             for key in ("codexTokens", "spentMicros", "unpricedTurns"):
                 if type(j.get(key, 0)) is not int or j.get(key, 0) < 0:
                     raise ValueError
@@ -176,9 +183,12 @@ def snapshot(ws,label):
         # No access tokens, keychain contents, login sessions or Codex transcripts are copied.
         raw=json.dumps(dict(jobs=ws.jobs,settings=ws.settings,events=ws.events)).encode()
         file=ws.file
-    path=save_point(file,label,raw)
-    prune(file)
-    return path
+    # A second worker can finish writing and rotate snapshots before the
+    # first worker has verified its new copy. Serialize only the disk step.
+    with _snapshot_lock:
+        path=save_point(file,label,raw)
+        prune(file)
+        return path
 
 
 def prepare(ws,client,data,folders=(), *, automatic=False):
@@ -256,7 +266,7 @@ def recover(file, path):
             raise ValueError("The queue file is a link.")
         raw=file.read_bytes()
         try:
-            read_queue(raw)
+            newest = read_queue(raw)
         except ValueError:
             bad=directory(file)/("unreadable-"+str(time.time_ns())+".bak")
             with bad.open("xb") as f:
@@ -266,6 +276,17 @@ def recover(file, path):
                 os.fsync(f.fileno())
         else:
             save_point(file,"Before restoring the queue",raw)
+            # Restoring yesterday's checklist must not restore today's spendable balance.
+            current = newest["settings"]
+            if "queueUsage" in current:
+                state["settings"]["queueUsage"] = current["queueUsage"]
+            for field in queue_policy.DEFAULTS:
+                if field in current:
+                    state["settings"][field] = current[field]
+            locked = {j["id"] for j in newest["jobs"] if j.get("ownerHold")}
+            for job in state["jobs"]:
+                if job["id"] in locked and job["state"] != "Done":
+                    job["ownerHold"] = True
     s=state["settings"]
     s.update(enabled=False,commandPermissions={},keyStorage={},apps=[],mode="ask")
     for k in ("briefs","creditLinks","creditOptions","chatLinks"):
@@ -274,7 +295,8 @@ def recover(file, path):
         prefs.pop("sync",None)
     for j in state["jobs"]:
         if j["state"]!="Done":
-            j.update(state="Review",auto=False,once=False,pc=False,recovered=True,unattended=False)
+            j.update(state="Paused" if j.get("ownerHold") else "Review",auto=False,once=False,
+                     pc=False,recovered=True,unattended=False)
         for k in ("pauseAfter","startedAt","waitingSince","fixPending","testRepairPending","includedRepair",
                   "nextSettings","pendingRule","queuedAt"):
             j.pop(k,None)

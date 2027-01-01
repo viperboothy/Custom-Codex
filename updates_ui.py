@@ -81,9 +81,9 @@ class UpdateMonitor(QObject):
                             prepared = True
                             text = f"Version {release} is ready. Review your queue on the next launch."
                         else:
-                            text = (f"GitHub lists version {release}. Open Settings → Application updates to verify it."
+                            text = (f"GitHub lists version {release}. Open Updates in the footer to verify it."
                                     if not result.data else
-                                    f"Version {release} is available. Open Settings → Application updates to review it.")
+                                    f"Version {release} is available. Open Updates in the footer to review it.")
             except (OSError, ValueError):
                 pass  # Offline or invalid sources must not disturb ongoing work.
             try:

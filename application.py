@@ -7,7 +7,7 @@ if sys.platform.startswith("linux"):
     from linux_ui import system_keyboard
     _keyboard = system_keyboard()
 
-from PySide6.QtCore import QLockFile, QTimer, QUrl, Signal
+from PySide6.QtCore import QDir, QLockFile, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QApplication, QDialog, QMainWindow, QMenu,
@@ -28,6 +28,10 @@ class Instance:
     def __init__(self):
         STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.name = "custom-codex-" + hashlib.sha256(str(STATE.resolve()).encode()).hexdigest()[:24]
+        # Qt expands relative local sockets under TMPDIR. A nested profile
+        # can exceed the Unix socket path limit before the first window opens.
+        if sys.platform != "win32" and len((QDir.tempPath() + "/" + self.name).encode()) >= 100:
+            self.name = "/tmp/" + self.name
         self.lock = QLockFile(str(STATE / "instance.lock"))
         self.lock.setStaleLockTime(0)
         self.server = QLocalServer()
@@ -129,11 +133,13 @@ class MainWindow(QMainWindow):
             self.hosted.refresh()
             if self.ws:
                 self.ws.credit_link.tick(lambda url: QDesktopServices.openUrl(QUrl(url)))
-                enabled = self.ws.settings["enabled"] or self.ws.chat.busy or bool(self.ws.media)
+                enabled = self.ws.settings["enabled"] or self.ws.chat.busy or bool(self.ws.media or self.ws.runs)
                 self.queue_action.setText("Stop all" if enabled else "Enable queue")
                 active = self.ws.active
                 note = ("Paid media request" if self.ws.media else "Chat in progress" if self.ws.chat.busy else "Task running" if active else
                         "Queue enabled" if enabled else "Queue stopped")
+                if len(self.ws.runs) > 1:
+                    note = f"{len(self.ws.runs)} tasks running"
                 if self.ws.approvals:
                     note = "Approval needed"
                 from routing import balance
@@ -150,10 +156,11 @@ class MainWindow(QMainWindow):
                 self.approval_action.setEnabled(True)
                 self.approval_action.setText(f"Approvals · {count} pending")
                 if not self.tray_menu.isVisible():
-                    self.tray_target = job["id"] if job else ""
-                    self.pause_action.setText("Cancel pause after turn" if job and job.get("pauseAfter")
+                    self.tray_target = job["id"] if job and len(self.ws.runs) == 1 else ""
+                    self.pause_action.setText("Pause individually in Monitor" if len(self.ws.runs) > 1
+                                              else "Cancel pause after turn" if job and job.get("pauseAfter")
                                               else "Pause after this turn")
-                self.pause_action.setEnabled(bool(job and self.tray_target == job["id"]))
+                self.pause_action.setEnabled(bool(job and self.tray_target == job["id"] and len(self.ws.runs) == 1))
 
     def tray_pause(self):
         if self.hosted and self.tray_target:
@@ -247,7 +254,7 @@ class MainWindow(QMainWindow):
                 + consequence, "Sign out", danger=True):
             return
         if not logout and self.ws.active and not message(self,
-                "Disconnect and stop the reply?" if chatting else "Disconnect and pause the running task?",
+                "Disconnect and stop the reply?" if chatting else "Disconnect and pause running tasks?",
                 "Reconnect this account to use its queue again.", "Disconnect", danger=True):
             return
         owner = self.ws.owner
@@ -322,7 +329,7 @@ class MainWindow(QMainWindow):
                 if not message(self, "Stop the reply and quit?", "This reply will stop. Reopen the chat to "
                                "check partial work before continuing.", "Stop and quit", danger=True):
                     return
-            elif not message(self, "Pause this task and quit?", "The current task will be paused. "
+            elif not message(self, "Pause running tasks and quit?", "All running tasks will be paused. "
                            "No further tasks start until Custom Codex is open again.", "Pause and quit", danger=True):
                 return
         self.exit_application()

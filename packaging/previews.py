@@ -110,8 +110,23 @@ with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_val
                     (218,"Checkpoint","Saved 29 project files."),
                     (42,"Progress","Checking the export preview with a large file."),
                     (4,"Project test","Running the export tests.")]]
+    queue[1].update(auto=True, state="Ready", runs=0, sent=False)
+    queue[2].update(title="Check the interface on a tablet", ownerHold=True, thread="", runs=0, sent=False,
+                    prompt="Check the calendar on a physical tablet. Record any clipping or focus problems.")
+    import queue_policy
+    queue_policy.ledger(ws.settings).update(codexTokens=72314, codexDrops={"300":3}, spentMicros=180000)
     win.tick()
     capture("dashboard")
+    from settings_ui import Preferences
+    from PySide6.QtWidgets import QMenu
+    with patch.object(ws, "file", Path("Example user/Custom Codex/queue.json")):
+        shot(Preferences(win.hosted), "settings")
+    win.hosted.account_menu()
+    for _ in range(8):
+        app.processEvents()
+    account = next(box for box in win.hosted.findChildren(QMenu) if box.isVisible())
+    assert account.grab().save(str(HERE / "account.png"))
+    account.hide()
     appearance.apply(app, "light")
     win.tick()
     capture("dashboard-light")
@@ -120,6 +135,28 @@ with tempfile.TemporaryDirectory() as temp, patch.object(w, "daemon", return_val
     win.tick()
     win.hosted.queue.select_job(current["id"])
     capture("queue")
+    q = win.hosted.queue
+    q.filter_by["needs"].click()
+    capture("needs-me")
+    q.filter_by["work"].click()
+    win.hosted.compose(next(p for p in win.hosted.dashboard.projects if p["name"] == "Inventory"))
+    q.composer.title.setText("Test inventory search")
+    q.composer.prompt.setPlainText("Check that product search works with a partial name and a stock number. "
+                                   "Add tests for both cases and for an empty result.")
+    for _ in range(8):
+        app.processEvents()
+    assert q.editor.grab().save(str(HERE / "new-task.png"))
+    q.editor.reject()
+    q.composer.title.clear()
+    q.composer.prompt.clear()
+    q.draft_status()
+    from queue_settings import Schedule
+    example = Schedule(win.hosted)
+    example.quiet.setChecked(True)
+    example.tokens.setValue(250000)
+    example.percent.setValue(15)
+    example.cost.setValue(3.00)
+    shot(example, "schedule")
     from task_panel import TaskLimits
     dialog = TaskLimits(win.hosted, current)
     dialog.show()

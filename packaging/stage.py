@@ -14,7 +14,7 @@ from notices import SOURCES, WEB_NOTICES, browser_notices
 
 ROOT = HERE.parent
 STAGE = CACHE / "stage"
-APP_FILES = """approval_policy.py approval_ui.py task_control.py task_panel.py task_stats.py task_limits.py
+APP_FILES = """queue_settings.py queue_policy.py approval_policy.py approval_ui.py task_control.py task_panel.py task_stats.py task_limits.py
 software_updates.py software_ui.py project_review.py review_ui.py project_builds.py build_launcher.py builds_ui.py
 system_usage.py monitor_ui.py recovery.py recovery_ui.py release_plan.py
 web_preview.py browser_engine.py browser_probe.js browser_step.js
@@ -189,7 +189,7 @@ def stage(target, update=False):
         exe.parent.mkdir(exist_ok=True)
         info = dict(CFBundleName="Custom Codex", CFBundleDisplayName="Custom Codex",
                     CFBundleExecutable=exe.name, CFBundleIdentifier="local.customcodex.desktop",
-                    CFBundleVersion="3.0.3", CFBundleShortVersionString="3.0.3",
+                    CFBundleVersion="3.0.4", CFBundleShortVersionString="3.0.4",
                     CFBundlePackageType="APPL", CFBundleIconFile="CustomCodex.icns",
                     NSHighResolutionCapable=True, LSMinimumSystemVersion="13.0",
                     NSMicrophoneUsageDescription="Record a message only when you select Record in Chat.",

@@ -1,4 +1,4 @@
-Custom Codex 3.0.3  |  Desktop preview
+Custom Codex 3.0.4  |  Desktop preview
 
 Open the app
   • Windows. Extract the complete ZIP, then open Custom Codex.exe.
@@ -10,7 +10,36 @@ Codex installation is needed for the main window. Use your own OS account.
 These are unsigned preview builds. Your OS or administrator may restrict
 opening unsigned software. No administrative access is required by the launcher.
 
-New in 3.0.3
+New in 3.0.4
+  • Queue > New task opens the editor. Closing it keeps a draft until
+    you switch profiles or quit. You can also start from Projects or Chat.
+  • Max running starts at 1. Choose up to 8 independent queue tasks.
+    Lowering it lets existing turns finish. Each free slot takes the
+    highest-priority eligible task. Arrows reorder ties. Up next shows
+    expected order. A blocked task waits while another can start.
+  • Shared or nested folders, shared chats and shared checklists take
+    turns. Desktop tasks take turns with other desktop tasks. Tasks
+    with a percentage cap need a separate Codex reading. Shared API
+    budgets run paid work one turn at a time.
+  • Needs me lists manual starts, approvals, paused tasks and reviews.
+    Pause a hardware or owner check and use More > Lock for manual
+    review. It stays paused after release until you request a run.
+  • Pause after current tasks lets active turns finish, including the
+    current checklist step. Enable queue allows new starts again.
+  • Schedule and limits sets optional local quiet hours, including
+    overnight, and daily Codex percentage, token and API dollar limits.
+    These start off. The daily totals cover this account's queue on
+    this PC and reset at local midnight. Direct Chat and media have
+    their own controls. Percentage estimates can include other windows.
+    API estimates use Project health prices. A limit can be exceeded
+    before usage arrives. The queue requests a stop for affected work
+    and checks eligible Auto tasks again after midnight. Missing readings
+    can hold work. Per-task limits still need manual review.
+  • Settings covers appearance, notifications, archived chats and
+    startup. Account > Profile opens the shared profile picker in Sync.
+    Updates handles the application and other installed programs.
+
+Earlier changes in 3.0.3
   • Projects > Verify completion checks local progress files and source.
     A finished task can still have a blocked or unfinished project.
     Approval and manual testing labels are suggestions. Review the items.
@@ -86,12 +115,12 @@ Quick tour of 3.0
     These instructions are included in future requests from that folder.
 
 Appearance
-Use Theme at sign-in, Account > Appearance or Settings > Appearance.
+Use Theme at sign-in or Settings > Appearance.
 Choose Dark, Light or Follow system. Dark is the default. The app saves
 your choice on this computer, including for its browser controls.
 
 Check a website
-Use the complete 3.0.3 download to get the browser engine. The small
+Use the complete 3.0.4 download to get the browser engine. The small
 signed update cannot install it. On Windows ARM64, preview requires
 Windows 11 with x64 emulation. The browser needs a working sandbox.
 
@@ -218,7 +247,7 @@ One-off API turns, Auto fallback, images, transcription and desktop
 actions still need separate approval.
 
 Stop reply interrupts the current message. Check any partial work.
-Reload the chat if delivery is uncertain. One turn runs at a time.
+Reload the chat if delivery is uncertain. Send direct messages while queue tasks are idle.
 You can read a pending chat here, but sending requires a separate
 conversation. Codex stores chat history. Direct messages stay out of queue Activity.
 
@@ -246,7 +275,7 @@ Chat tools
     rule and budget first. Stopping cannot undo an API charge.
 
 Sync with ChatGPT and Codex
-Open Sync in the main window or Chat. Under Local apps, choose the same
+Open Sync from the main toolbar. Under Local apps, choose the same
 local Codex profile that the other window uses. Separate profiles can
 have different histories for the same account. Switching profiles changes
 which queue tasks can run and clears temporary keys and desktop access.
@@ -296,8 +325,8 @@ continuation. No project folders, keys or access rules are transferred.
 Forgetting the folder and deleting chats keep existing encrypted copies.
 
 Application updates
-Choose Settings > Application updates. In 3.0.1 and earlier, use the
-folder containing the signed ZIP to upgrade to 3.0.3. Leave the
+Open Updates in the footer. In 3.0.1 and earlier, use the
+folder containing the signed ZIP to upgrade to 3.0.4. Leave the
 ZIP intact. Use a full download for a runtime change.
 
 In 3.0.2, choose Local folder or GitHub Releases. For GitHub, enter the
@@ -419,7 +448,7 @@ API calls, then select Use this balance. If sign-in takes you elsewhere,
 choose Open sync tab in the app. The reader looks for a single English
 USD credit balance. After it arrives, you can close Billing.
 
-In API Credit > Sync, choose either or both options independently.
+In API Credit > Reader, choose either or both options independently.
   • Estimate from costs uses the last reading and later cost reports
     from the same organization. Your browser can stay closed. Get one
     fresh reading with cost reporting active. Estimates show ≈ and can
