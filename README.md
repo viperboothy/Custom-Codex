@@ -2,9 +2,13 @@
 
 Custom Codex is an independent desktop client for local Codex projects. Send direct messages, track your allowance and continue queued work when usage returns. The Windows, macOS and Linux downloads include a native launcher, CPython, Qt and the Codex CLI.
 
-**4.0.0 is an unreleased local test build.** Read the [4.0.0 guide and release notes](RELEASE_NOTES_4.0.0.md) for the new Chat controls, task selection, Settings, project goals, coordinated work, research and previews. Test a fresh extraction in a disposable OS account. A separate extraction under the same OS user can see the existing queue, local history, preferences and credentials.
+**[4.0.0 is a prerelease for testing](https://github.com/viperboothy/Custom-Codex/releases/tag/v4.0.0-preview.1).** Read the [4.0.0 guide and release notes](RELEASE_NOTES_4.0.0.md) for the new Chat controls, task selection, Settings, project goals, coordinated work, research and previews. Test a fresh extraction in a disposable OS account. A separate extraction under the same OS user can see the existing queue, local history, preferences and credentials.
 
-**Choose several tasks in the latest local preview.** Open **Queue → All tasks → Select tasks**. Tap individual rows or **Select block**. **Queue selected** holds them for later, including after a restart. **Start selected** lets you review the list and request one run for each. **Start block** reviews the whole project, including tasks outside the current filter. From **Projects**, choose **Select queue tasks** to pick a subset, or **Roadmap and goals → Select approved** to add approved work. See [task selection and scheduling](RELEASE_NOTES_4.0.0.md#choose-which-tasks-to-run).
+**Split one task into agents.** Select a fresh project task in **Queue → More → Split into agents…**. Choose 2–8 workers, set a shared token limit and review **Assignments**. Workers start read-only. The lead proposes the plan for your approval and combines the results. See [worker access and concurrency](RELEASE_NOTES_4.0.0.md#split-a-task-into-agents).
+
+**Move a task between ChatGPT and Codex.** Select an independent task and choose **More → Move task to…**. The next turn opens a fresh chat in the destination. See [moving work and finding previous chats](RELEASE_NOTES_4.0.0.md#move-a-task-between-profiles).
+
+**Choose several tasks.** Open **Queue → All tasks → Select tasks**. Tap individual rows or **Select block**. **Queue selected** holds them for later, including after a restart. **Start selected** lets you review the list and request one run for each. **Start block** reviews the whole project, including tasks outside the current filter. From **Projects**, choose **Select queue tasks** to pick a subset, or **Roadmap and goals → Select approved** to add approved work. See [task selection and scheduling](RELEASE_NOTES_4.0.0.md#choose-which-tasks-to-run).
 
 **Check a task in Queue and the whole project in Projects.** A blocked row explains which required check or prerequisite needs attention. A release hold in a project file stays with the project. See [task and project status](RELEASE_NOTES_4.0.0.md#what-blocked-means).
 
@@ -16,7 +20,7 @@ The new tools store their data on this computer. Sending messages or context thr
 
 ## [Earlier release · Custom Codex 3.0.6](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.6)
 
-The following public download links and historical screenshots refer to the earlier release. Use the local archives for 4.0.0 testing.
+The following download links and historical screenshots refer to the earlier release. Use the prerelease archives for 4.0.0 testing.
 
 **[Windows x64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Windows-x64.zip)** is the usual choice for Intel and AMD PCs. If your PC has a Snapdragon or another ARM processor, choose **[Windows ARM64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Windows-arm64.zip)**.
 

@@ -1,10 +1,10 @@
-Custom Codex 4.0.0  |  Local development preview
+Custom Codex 4.0.0  |  Prerelease 1
 
 Test in a separate OS account with a disposable project. Keep the
 installed application intact. Opening a separate folder as your usual
 user can still load the same settings, pending queue and account data.
-Check the version in Settings > About. Some test builds reuse native
-launchers whose Windows file properties still show 3.0.6.
+Check the version in Settings > About. Use the full download.
+There is no signed in-app update in this prerelease.
 
 Open the app
   • Windows. Extract the complete ZIP, then open Custom Codex.exe.
@@ -17,6 +17,14 @@ These are unsigned preview builds. Your OS or administrator may restrict
 opening unsigned software. No administrative access is required by the launcher.
 
 New in 4.0.0
+  • In Queue, select a new manual project task. Choose More >
+    Split into agents. Set a shared token limit and check the 2–8
+    worker assignments. Approve the lead's plan in Projects >
+    Roadmap and goals. Readers can share a folder. Overlapping
+    edits take turns. Queue > Max running also limits concurrency.
+  • More > Move task to lets you change an independent task's
+    ChatGPT or Codex profile within the same account. Unfinished
+    work pauses. Find the original chat in More > Previous chats.
   • Use Queue > All tasks > Select tasks. Tap rows or Select block.
     Queue selected holds work for later, even through a restart.
     Start selected opens a review for one run per checked task.

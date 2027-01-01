@@ -1,12 +1,28 @@
 # Custom Codex 4.0.0 · Development preview
 
-1 January 2027 · Local evaluation · Changes since 3.0.6
+1 January 2027 · Prerelease 1 · Changes since 3.0.6
 
 Open a saved chat, follow a live reply, and send a correction without starting another task. Review a plan, make a project goal and track what still needs approval or testing. This guide covers the changes in the local preview.
 
-**Before you try it** — Extract the whole archive into a fresh directory in a disposable OS account. Use a sample project. Keep your installed copy and its data intact. Two folders under one OS user can share settings, queued work, local history and account credentials. Check **Settings → About** for the application version. This preview includes no signed update and has no public download. Reused Windows launcher file properties can show 3.0.6.
+**Before you try it** — Extract the whole archive into a fresh directory in a disposable OS account. Use a sample project. Keep your installed copy and its data intact. Two folders under one OS user can share settings, queued work, local history and account credentials. Check **Settings → About** for the application version. The full preview archives are unsigned. Use a full download to test this version. The stable update channel stays on 3.0.6.
 
 **What stays local** — Boards, skill copies, drafts, reports, notifications and previews use this computer. Nothing in Help & Support uploads reports. The app still sends the messages and context you choose through the existing Codex and approved API connections. A side question, compaction, a follow-up or a team can consume additional allowance. Existing optional update checks, local sync, billing, browser and project permissions retain their own controls. Keep sensitive data out of shared exports.
+
+## Split a task into agents
+
+1. In **Queue**, select one independent project task that has never started. Choose **More → Split into agents…**. If the task is already scheduled, pause it first. For a task with prior work, review the original and make a fresh manual copy if appropriate.
+2. Set **Workers** from 2 to 8, the maximum to run together and the combined token limit. The limit is divided between the planning turn, the workers and the final report. Any existing task token cap remains the upper bound. Usage is measured after turns and can exceed the estimate.
+3. Open **Assignments**. Give each worker a distinct job. For example, one can check keyboard navigation while another reviews the tests. Workers start read-only. Tick **Allow edits** individually for development and describe the change each worker should make.
+4. Create the team. This replaces the original queue entry with the plan, the workers and one combined report. The report keeps the original task ID. Manual starts are the default. With the queue enabled you can choose to start the lead now and continue automatically after review.
+5. Review and edit the lead’s proposed assignments in **Projects → Roadmap and goals**. Workers wait for your approval. Check each result and any gaps in the combined report before marking the work verified.
+
+For parallel work, set **Queue → Max running** to at least two. Both the team and queue limits apply. Read-only workers on the same team can inspect one folder together. If a worker can change files, overlapping folders take turns. Choose separate project folders for parallel edits. Teams use included Codex allowance with individual approvals, desktop access off and no paid fallback. They can use more tokens and take longer than one agent on small or sequential tasks. Shared chats, linked tasks, checklists, automatic checks and jobs requiring separate review stay under their existing controls.
+
+## Move a task between profiles
+
+Connect both local profiles to the same account. In **Queue**, select an independent task and choose **More → Move task to…**. Check the destination profile and project. Moving preserves the working folder, request, usage and task history. Unfinished work becomes paused. Completed work stays finished. Review the settings before starting another turn.
+
+The original conversation remains available under **More → Previous chats**. A new turn uses a fresh conversation. Include any essential context from the old chat in your instructions. Desktop access, paid fallback and automatic starts are off after a move. Running turns, shared conversations, dependencies, checklists, roadmap batches and pending repairs must stay together. Choose **Assign project…** to change only where a task appears.
 
 ## Choose which tasks to run
 

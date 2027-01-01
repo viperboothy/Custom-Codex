@@ -88,7 +88,9 @@ def make_page():
 <li>For background work, select an existing project or add a folder. Choose <b>Continue in queue</b> or <b>New task here</b> and review the instructions.</li>
 <li>Choose manual start or <b>Run and auto-resume</b>, then click <b>Queue task</b>. For an active chat, use <b>Queue for later</b> and start it manually after the current turn ends.</li>
 <li>Keep the computer awake and the app running. You can enable background launch in Settings.</li></ol></details>
-<details open><summary>New in {VERSION} · Local development preview</summary>
+<details open><summary>New in {VERSION} · Prerelease 1</summary>
+<p>Select a new project task in <b>Queue → More → Split into agents</b>. Choose 2–8 workers and a combined token limit, then review the lead’s plan. Readers can share a folder. Overlapping edits take turns.</p>
+<p>Choose <b>Move task to</b> for independent tasks in connected ChatGPT and Codex profiles. The original chat stays accessible under <b>Previous chats</b>.</p>
 <p>Reopen a chat at the latest message, search earlier history and guide a supported active turn. Review plans,
 questions and activity, or use a separate read-only side conversation. Find updates and local support under Settings.</p>
 <p>Projects now includes a roadmap with approval, evidence and verification. Keep jobs within a combined budget
