@@ -323,11 +323,14 @@ class Board(Dialog):
         self.importer = button("Import…", self.import_file, "compact")
         self.exporter = button("Export…", self.export_file, "compact")
         self.notes = button("Draft release notes…", lambda: self.export_file(True), "compact")
-        for i, widget in enumerate((self.importer, self.exporter, self.notes)):
+        from batch_ui import open_defaults, available
+        self.defaults_btn = button("Batch defaults…",lambda:open_defaults(home,self.key),"compact")
+        self.defaults_btn.setEnabled(available(home,self.key))
+        for i, widget in enumerate((self.importer, self.exporter, self.notes,self.defaults_btn)):
             self.actions.insertWidget(i, widget)
         self.list.currentItemChanged.connect(self.select)
         self.item_menu(self.list, self.primary, self.review, self.open_chat, self.implemented,
-                       self.edit, self.select_approved, self.remove)
+                       self.edit, self.select_approved, self.defaults_btn,self.remove)
         self.search.textChanged.connect(self.populate)
         self.filter.currentIndexChanged.connect(self.populate)
         self.milestone.currentIndexChanged.connect(self.populate)

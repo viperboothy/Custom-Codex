@@ -75,6 +75,8 @@ def link_folder(ws, project, request_id=None):
             settings["checklists"][key] = settings["checklists"].pop(old)
         if old in settings.get("roadmaps", {}):
             settings["roadmaps"][key] = settings["roadmaps"].pop(old)
+        if old in settings.get("batchDefaults", {}):
+            settings["batchDefaults"][key] = settings["batchDefaults"].pop(old)
         if old in settings.get("briefs", {}):
             settings["briefs"][key] = settings["briefs"].pop(old)
         prefs = settings.get("chatLibrary", {}).get(profile, {})

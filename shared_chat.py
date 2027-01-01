@@ -31,6 +31,8 @@ def reserved(ws, profile, thread):
 
 def scope_problem(job, settings, project):
     profile = settings["profile"]
+    if job.get("teamWorkers"):
+        return "A team requires separate chats. Review the team or choose one agent first."
     if (job["profile"] != profile or not project or not project.startswith(profile + "/")
             or project in settings.get("hiddenProjects", ())
             or job.get("projectId") and project != profile + "/project/" + job["projectId"]):

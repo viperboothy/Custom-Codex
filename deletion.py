@@ -148,6 +148,7 @@ def _forget_project(settings, target):
                 mapping.pop(thread)
     settings['hiddenProjects'] = [k for k in settings['hiddenProjects'] if k != target.key]
     settings['checklists'].pop(target.key, None)
+    settings.get('batchDefaults', {}).pop(target.key, None)
     roadmap.forget_project(settings, target.key)
     settings.get('briefs', {}).pop(target.key, None)
     paths = set(target.paths) - set(target.shared)

@@ -75,11 +75,14 @@ class StartReview(Dialog):
         screen = self.screen().availableGeometry()
         self.resize(min(800, screen.width()-40), min(637, screen.height()-62))
         self.count = label("", "tag")
+        self.defaults_btn = button("Batch defaults…",self.defaults,"link",
+                                   "Apply model, speed and agent choices to tasks in one project")
+        self.outside = filtered
         self.select_all = button("Select all", lambda: self.mark_all(True), "link")
         self.clear = button("Clear", lambda: self.mark_all(False), "link")
         heading = label("", "brand")
         clipped(heading, group or "Review tasks")
-        self.body.addLayout(row((heading, 1), self.count,
+        self.body.addLayout(row((heading, 1), self.count,self.defaults_btn,
                                 self.select_all, self.clear, gap=6))
         if filtered:
             self.hint(f"Whole block · includes {len(filtered)} hidden by the current queue filter. "
@@ -95,14 +98,15 @@ class StartReview(Dialog):
             mode = "never" if payment == "legacy" else "api_only" if payment == "api_only" else rule
             if mode in PAID_RULES:
                 self.paid.add(i)
-            state = "Queued for later" if job["state"] == "Staged" else job.get("taskStatus", job["state"])
-            detail = job.get("taskDetail", "")
+            state, detail = task_stats.display_status(job)
+            if state == "Staged":
+                state = "Queued for later"
             if reason and (state == "Blocked" or job["state"] == "Done"):
                 reason = " · ".join(filter(None, (state, detail, "Skipped" if job["state"] == "Done" else reason)))
                 self.reasons[-1] = reason
             info = "  ·  ".join(filter(None, (state, detail, task_stats.shared_label(job),
                                               job["rule"]["priority"], FALLBACKS[mode],
-                                              "Auto on" if job["auto"] else "Manual")))
+                                              "Auto on" if job["auto"] and not job.get("teamWorkers") else "Manual")))
             title = " ".join(job["title"].splitlines())
             if job["id"] in filtered:
                 title = "Outside filter  ·  " + title
@@ -132,6 +136,12 @@ class StartReview(Dialog):
         self.items.setCurrentRow(0)
         self.review()
 
+    def defaults(self):
+        from batch_ui import open_defaults
+        ids = {self.jobs[i]["id"] for i in self.items.checked_rows()}
+        if open_defaults(self.home,self.default_key,ids,self.outside):
+            self.reject()  # The old start review is no longer current.
+
     def task_menu(self, menu, index):
         from context_menus import list_menu
         rows = self.items.checked_rows()
@@ -139,7 +149,8 @@ class StartReview(Dialog):
         menu.current = lambda: pinned() and self.items.checked_rows() == rows
         list_menu(self.items, menu, index, noun="task")
         menu.link(self.open_one)
-        if rows == [index.row()]:
+        menu.link(self.defaults_btn)
+        if index.row() in rows:
             menu.link(self.split_btn)
         menu.addSeparator()
         menu.buttons(self.select_all, self.clear, self.queue_btn)
@@ -158,6 +169,12 @@ class StartReview(Dialog):
             self.share.setChecked(False)
             self.share.blockSignals(False)
         chosen = [self.jobs[i] for i in rows]
+        from batch_ui import available, describe, project_key
+        keys = {project_key(j) for j in chosen or self.jobs}
+        self.default_key = next(iter(keys)) if len(keys)==1 else ""
+        self.defaults_btn.setEnabled(available(self.home,self.default_key))
+        self.defaults_btn.setToolTip("Choose tasks in one visible project to edit defaults")
+        teams = [job for job in chosen if job.get("teamWorkers")]
         project = (chosen[0].get("queueOwner") or chosen[0].get("queueProject")) if chosen else None
         problem = shared_chat.unavailable(chosen, self.settings, self.completed, self.folders.get(project, ()))
         self.share.setEnabled(not problem)
@@ -167,7 +184,11 @@ class StartReview(Dialog):
         self.share.setToolTip(hint)
         self.share_hint.setText(hint)
         count = len(rows)
-        self.split_btn.setEnabled(count == 1)
+        self.split_btn.setEnabled(count == 1 or bool(teams))
+        self.split_btn.setText(("Review team…" if len(teams)==1 else f"Review teams ({len(teams)})…")
+                               if teams else "Split into agents…")
+        if teams:
+            self.share_hint.setText("Review each team before starting. Other tasks stay in the queue.")
         if not count:
             self.share_hint.setText("Tick one task to split it into agents. Tick several to start or queue them together.")
         skipped = sum(bool(why) for why in self.reasons)
@@ -175,7 +196,8 @@ class StartReview(Dialog):
         self.select_all.setEnabled(count + skipped < len(self.jobs))
         self.clear.setEnabled(bool(count))
         self.queue_btn.setEnabled(self.share.isChecked() or any(self.jobs[i]["state"] != "Staged" for i in rows))
-        self.save_btn.setEnabled(bool(rows) and self.enabled)
+        self.save_btn.setEnabled(bool(rows) and self.enabled and not teams)
+        self.save_btn.setToolTip("Review the teams first or untick their tasks." if teams else "")
         self.save_btn.setText(f"Start {count} " + ("task" if count == 1 else "tasks"))
         paid = len(self.paid.intersection(rows))
         self.warning.setVisible(bool(paid))
@@ -184,8 +206,8 @@ class StartReview(Dialog):
         for n, i in enumerate(rows, 1):
             job = self.jobs[i]
             details = [job.get("groupName", "No project"), job["folder"], job["profile"]]
-            if job.get("selectedModel"):
-                details.append(job["selectedModel"])
+            if job.get("selectedModel") or job.get("teamWorkers"):
+                details.append(describe(job))
             if job.get("pc"):
                 details.append("Desktop tools")
             if job.get("dependsOn"):
@@ -203,10 +225,14 @@ class StartReview(Dialog):
 
     def split_one(self):
         rows = self.items.checked_rows()
-        if len(rows) != 1:
-            return
         from queue_agents import open_team
-        if open_team(self.home, self.jobs[rows[0]]):
+        targets = [self.jobs[i] for i in rows if len(rows)==1 or self.jobs[i].get("teamWorkers")]
+        reviewed = 0
+        for job in targets:
+            if not open_team(self.home, job):
+                break
+            reviewed += 1
+        if reviewed:
             self.accept()
 
     def open_task(self):

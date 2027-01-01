@@ -244,6 +244,14 @@ class Composer(QWidget):
         self.project.currentIndexChanged.connect(self.choose_project)
         self.project_row = row(label("Project", "subhead"), (self.project, 1))
         box.addLayout(self.project_row)
+        from batch_ui import agent_choices
+        self.workers = Combo("Agents for this task",agent_choices(),1)
+        self.workers.setMinimumWidth(110)
+        self.workers.setMaximumWidth(140)
+        self.preferred_workers = 1
+        self.workers.currentIndexChanged.connect(self.choose_workers)
+        self.batch_info = None
+        self.project_row.addWidget(self.workers)
         self.compact = False
         self.folder = Combo("Working folder")
         self.folder.currentIndexChanged.connect(self.choose_folder)
@@ -275,7 +283,8 @@ class Composer(QWidget):
         self.continuous.toggled.connect(self.update_note)
         self.options_help = button("How it works", lambda: self.home.dialog(TaskOptions), "link",
                                    "Explain auto-resume, continuous development and desktop tools")
-        box.addLayout(row(self.continuous, 1, self.options_help))
+        self.defaults_btn = button("Batch defaults…", self.edit_defaults, "link")
+        box.addLayout(row(self.continuous, 1, self.defaults_btn, self.options_help))
         from check_controls import CheckOptions
         self.checks = CheckOptions(lambda: self.folder_path)
         box.addWidget(self.checks)
@@ -288,6 +297,8 @@ class Composer(QWidget):
         box.addWidget(self.note)
         self.send = button("Queue task", self.submit, "primary")
         self.limits = LimitChoice(self)
+        self.limits.button.clicked.connect(self.update_note)
+        self.checks.verify.toggled.connect(self.update_note)
         self.cancel = button("Close", lambda: self.window().reject(), "quiet", "Keep this draft until you switch profile or quit")
         box.addLayout(row(self.limits.button, 1, self.cancel, self.send))
         self.pc.toggled.connect(self.update_note)
@@ -339,6 +350,10 @@ class Composer(QWidget):
                 return True
         return super().eventFilter(target, event)
 
+    def choose_workers(self):
+        self.preferred_workers = self.workers.currentData()
+        self.update_note()
+
     def update_note(self):
         settings = self.home.state["settings"]
         self.continuous.setEnabled(self.auto.isChecked())
@@ -352,6 +367,17 @@ class Composer(QWidget):
         self.api_only.setVisible(fallback in ("empty", "reserve") or self.api_only.isChecked())
         only = self.api_only.isChecked() or fallback == "api_only"
         self.picker.setEnabled(not only)
+        can_split = bool(self.defaults_btn.isEnabled() and not (only or self.pc.isChecked()
+                         or self.continuous.isChecked() or self.thread.currentData()
+                         or self.checks.verify.isChecked() or self.limits.values.get("limitPercent")))
+        # An incompatible draft is single-agent. Restore the draft's choice if it becomes eligible again.
+        blocked = self.workers.blockSignals(True)
+        self.workers.select(self.preferred_workers if can_split else 1)
+        self.workers.blockSignals(blocked)
+        self.workers.setEnabled(can_split)
+        self.workers.setToolTip("Choose workers for team review." if can_split else
+                                "Teams need a new Codex task without a checklist, desktop tools, "
+                                "automatic checks or a percentage limit in a project in this profile.")
         if self.api_only.isChecked() and fallback not in PAID_RULES:
             copy = "Choose a paid folder rule to use this option."
         elif only:
@@ -368,6 +394,8 @@ class Composer(QWidget):
                 copy = "Checklist · Paid API at confirmed 0%"
             else:
                 copy = "Project checklist · Codex only · pauses if blocked"
+        elif self.workers.isEnabled() and self.workers.currentData() > 1:
+            copy = "Held for team review. Choose Review team in Queue to confirm duties and budget."
         elif not settings["enabled"]:
             copy = "Queue stopped. Enable it to run tasks."
         elif self.auto.isChecked():
@@ -397,7 +425,7 @@ class Composer(QWidget):
             self.thread_projects = {}
             self.project.fill([], None)
             self.key = self.rule_cache = None
-        key = (state["revision"], settings["projects"].get(profile), tuple(settings["folders"]), tuple(settings.get("hiddenProjects", [])),
+        key = (state["revision"], settings.get("batchDefaults"),settings["projects"].get(profile), tuple(settings["folders"]), tuple(settings.get("hiddenProjects", [])),
                tuple((j["id"], j.get("thread"), j["state"]) for j in state["jobs"]),
                tuple((p["key"], p["name"], tuple(p["folders"])) for p in rows))
         self.update_note()
@@ -457,9 +485,33 @@ class Composer(QWidget):
                                   current, (implied or {}).get("name"))
         self.project.fill(choices, current)
         self.project_key = (implied or {}).get("key") if current == FOLLOW else current
+        self.apply_defaults()
         target = self.project_rows.get(current)
         if target and (target["profile"] != self.active_profile or self.folder_path not in target["folders"]):
             self.project.setToolTip(self.project.toolTip() + "\nThe task and chat will be linked here. The working folder sets the allowance.")
+
+    def edit_defaults(self):
+        from batch_ui import open_defaults
+        if open_defaults(self.home,self.project_key):
+            self.apply_defaults(force=True)
+
+    def apply_defaults(self,force=False):
+        import batch_defaults
+        from inventory import assignment
+        project = self.project_rows.get(self.project_key)
+        state = self.home.state
+        eligible = bool(project and project["profile"] == self.active_profile and assignment(project)
+                        and self.project_key not in state["settings"].get("hiddenProjects",()))
+        self.defaults_btn.setEnabled(eligible)
+        prefs = batch_defaults.read(state["settings"],self.project_key) if eligible else batch_defaults.empty()
+        info = (self.active_profile,self.project_key,self.thread.currentData(),prefs)
+        if force or self.batch_info != info:
+            before = self.batch_info
+            self.batch_info = info
+            if force or prefs != batch_defaults.empty() or before and before[-1] != batch_defaults.empty():
+                self.picker.refresh(state,self.mapping.get(self.thread.currentData()),initial=prefs)
+            self.preferred_workers = prefs["workers"]
+        self.update_note()
 
     def choose_project(self, *_):
         target = self.project_rows.get(self.project.currentData())
@@ -543,8 +595,7 @@ class Composer(QWidget):
             self.change_thread()
         if browse:
             self.pick()
-        self.picker.refresh(self.home.state, self.mapping.get(self.thread.currentData()),
-                            dict(model="", effort=""))
+        self.apply_defaults(force=True)
         self.prompt.setFocus()
         return True
 
@@ -597,7 +648,9 @@ class Composer(QWidget):
             target = self.project_rows[link]
             if target["profile"] == self.active_profile and folder in target["folders"]:
                 project_key = link
+        workers = self.workers.currentData() if self.workers.isEnabled() else 1
         if self.home.change("add", profile=self.active_profile, folder=folder, prompt=prompt, title=title,
+                            workers=workers,
                             auto=self.auto.isChecked(), pc=self.pc.isChecked(), thread=self.thread.currentData(),
                             projectKey=project_key, queueProject=link, continuous=checklist_key, approved=approved,
                             payment=payment, expectedRule=original, **self.checks.value(), **self.limits.values,
@@ -610,9 +663,9 @@ class Composer(QWidget):
             self.api_only.setChecked(False)
             self.project.select(FOLLOW)
             self.thread.select("")
-            self.picker.refresh(self.home.state, initial=dict(model="", effort=""))
+            self.apply_defaults(force=True)
             self.limits.clear()
-            self.home.note("Queued   ·   " + title)
+            self.home.note(("Review team   ·   " if workers>1 else "Queued   ·   ") + title)
             self.home.queue.select_latest()
             self.home.queue.editor.accept()
 
@@ -751,7 +804,7 @@ class QueuePage(QWidget):
         self.editor.setMinimumSize(430, 380)
         self.editor.resize(638, min(780, self.editor.screen().availableGeometry().height() - 58))
         self.composer = Composer(home)
-        self.composer.setMinimumHeight(484)
+        self.composer.setMinimumHeight(438)
         self.scroll = scroller(self.composer)
         col(self.editor, pad=12).addWidget(self.scroll)
         self.editor.finished.connect(self.draft_status)
@@ -822,7 +875,7 @@ class QueuePage(QWidget):
                 self.home.dialog(StartReview, jobs, block.name if block else "Select one task to split", False)
 
     def show_team_action(self, job):
-        reviewing = bool(job and (job.get("reviewTeam") or job.get("boardTask")))
+        reviewing = bool(job and (job.get("reviewTeam") or job.get("boardTask") or job.get("teamWorkers")))
         self.split_agents.setText("Review team…" if reviewing else "Split into agents…")
         self.split_agents.setEnabled(bool(job or (self.jobs and not self.table.records.selecting)))
         self.split_agents.setToolTip("Open the plan, assignments and results in Roadmap and goals" if reviewing
@@ -944,8 +997,12 @@ class QueuePage(QWidget):
             row["needsMe"] = bool(row.get("needsMe") or task_stats.needs_review(row["completionStatus"]))
             rows.append(row)
         groups = project_groups(rows)
+        from batch_ui import summary
+        summaries = {key:summary(prefs) for key,prefs in state["settings"].get("batchDefaults",{}).items()
+                     if key not in hidden and key.startswith(profile + "/")}
         for row in rows:
             row["groupKey"], row["groupName"] = groups[row["queueOwner"]]
+            row["batchSummary"] = summaries.get(row["queueOwner"],"")
         return rows
 
     def refresh(self, state, projects):
@@ -1082,6 +1139,7 @@ class QueuePage(QWidget):
         return current
 
     def row_menu(self, menu, index):
+        from batch_ui import available, open_defaults, project_key
         table = self.table
         row = index.row()
         block = table.records.headings.get(row)
@@ -1092,6 +1150,11 @@ class QueuePage(QWidget):
         if block:
             menu.entry("Expand block" if block.collapsed else "Collapse block", lambda: table.toggle(row))
             menu.entry("Start block…", lambda: self.start_block(block))
+            jobs = [j for j in self.jobs if j["groupKey"] == block.key]
+            key = project_key(jobs[0]) if jobs else ""
+            outside = {j["id"] for j in jobs} - {j["id"] for j in table.records.rows}
+            menu.entry("Set batch defaults…",lambda: open_defaults(self.home,key,None,outside),
+                       available(self.home,key))
             members = [j for j in table.records.rows if j["groupKey"] == block.key and not j.get("selectionHold")]
             def mark_block():
                 table.set_selecting(True)
@@ -1117,6 +1180,9 @@ class QueuePage(QWidget):
             if not selecting:
                 settings = menu.section("Task settings")
                 settings.link(self.model, "Edit task…")
+                key = project_key(job)
+                settings.entry("Set batch defaults…",lambda: open_defaults(self.home,key),
+                               available(self.home,key))
                 settings.buttons(self.limits, self.assign, self.rule)
                 settings.link(self.up, "Move up")
                 settings.link(self.down, "Move down")
@@ -1128,6 +1194,11 @@ class QueuePage(QWidget):
                 menu.link(self.remove, "Remove…")
         if selecting:
             menu.addSeparator()
+            if not block:
+                keys = {project_key(j) for j in self.checked_jobs()}
+                key = next(iter(keys)) if len(keys) == 1 else ""
+                menu.entry("Set batch defaults…",lambda: open_defaults(self.home,key,checked),
+                           available(self.home,key))
             menu.buttons(self.queue_selected, self.start_selected)
             if not block and job and checked == {job["id"]}:
                 menu.link(self.split_agents)
@@ -1142,7 +1213,13 @@ class QueuePage(QWidget):
 
     def more_menu(self, menu, job, *, compact=False):
         from approval_ui import ApprovalCentre
+        from batch_ui import available, open_defaults, project_key
         current = job["profile"] == self.home.state["settings"]["profile"]
+        key = project_key(job)
+        if not compact:
+            menu.entry("Set batch defaults…",lambda:open_defaults(self.home,key), available(self.home,key))
+        if job.get("teamWorkers"):
+            menu.entry("Use one agent for this task",lambda:self.single_agent(job),current)
         if not compact:
             menu.entry("Move task to…", lambda: self.home.dialog(MoveTask, job))
         from queue_agents import open_team
@@ -1373,6 +1450,10 @@ class QueuePage(QWidget):
             note += "   ·   " + job["waitDetail"]
         if shared := task_stats.shared_label(job):
             note += "   ·   " + shared
+        if job.get("teamWorkers"):
+            note = f"{job['teamWorkers']} workers · Review the team and budget or choose More → Use one agent."
+            self.run.setEnabled(False)
+            self.auto.setEnabled(False)
         if job.get("reviewTeam"):
             note = "On hold for the agent team · review its report or close the batch"
             for control in (self.run, self.auto, self.pause, self.rule, self.model, self.assign, self.remove, self.limits):
@@ -1443,6 +1524,11 @@ class QueuePage(QWidget):
             self.home.dialog(Rules, found, j["folder"])
         else:
             message(self, "Project unavailable", "Refresh the project list or connect the matching profile.")
+
+    def single_agent(self,job):
+        import task_control
+        if self.home.change("single_agent",id=job["id"],expected=task_control.revision(job)):
+            self.home.note("One agent selected for this task. Use Run once to start.")
 
     def act(self, operation):
         job = self.selected

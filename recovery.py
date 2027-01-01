@@ -15,6 +15,7 @@ import task_limits
 import queue_policy
 import roadmap
 import shared_chat
+import batch_defaults
 from locations import atomic_json
 
 MAX_BYTES = 96*1024*1024
@@ -39,7 +40,7 @@ def identity(queue):
             "missingAllowance", "missingTokens", "boardTask", "boardStage", "boardRole", "boardGate",
             "boardConfirmed", "boardPending", "boardDelegation", "boardEvidence", "boardReply", "chatMode",
             "ownerHold", "ownerCompletion", "unattended", "testCommand", "nextSettings", "instructions",
-            "milestone", "sharedChat")
+            "milestone", "sharedChat", "teamWorkers")
     return dict(tasks=[{key: j.get(key) for key in keys} for j in queue["jobs"]],
                 policies={key: queue["settings"].get(key) for key in
                           ("reserve", "apiModel", "budget", "releasePlans", "permissionPolicy", *queue_policy.DEFAULTS, "queueUsage")},
@@ -48,6 +49,7 @@ def identity(queue):
                 assigned=queue["settings"].get("threadProjects",{}),
                 linkedChats=queue["settings"].get("linkedChatProjects",{}),
                 roadmaps=queue["settings"].get("roadmaps",{}),
+                batchDefaults=queue["settings"].get("batchDefaults",{}),
                 checklists=queue["settings"].get("checklists",{}))
 
 
@@ -68,6 +70,7 @@ def read_queue(raw):
             raise ValueError
         identity(state)
         queue_policy.validate(state["settings"])
+        batch_defaults.validate(state["settings"],state["jobs"])
         roadmap.validate(state["settings"], state["jobs"])
         shared_chat.validate(state["jobs"])
         if len(set(j["id"] for j in state["jobs"])) != len(state["jobs"]):

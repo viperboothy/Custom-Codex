@@ -215,7 +215,7 @@ def selection_token(job, settings, *, owner=None):
             list(job.get("dependsOn", ())), job.get("projectId"), job.get("webCheck"), job.get("sent"),
             job.get("continuous"), job.get("boardTask"), job.get("sharedChat"),
             job.get("instructions"), job.get("testCommand"), job.get("checkpoint"), job.get("milestone"),
-            *(job.get(k) for k in task_limits.FIELDS), job.get("reviewTeam"),
+            *(job.get(k) for k in task_limits.FIELDS), job.get("reviewTeam"), job.get("teamWorkers"),
             tuple((row["step"],row["status"]) for row in job.get("approved",())) if job.get("continuous") else ())
 
 

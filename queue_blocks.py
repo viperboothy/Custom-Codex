@@ -57,9 +57,12 @@ class Heading:
     running: int
     needs: int
     upcoming: bool
+    defaults: str = ""
 
     def details(self):
         parts = [f"{self.count} task" + ("s" if self.count != 1 else "")]
+        if self.defaults:
+            parts.insert(0,"Defaults · " + self.defaults)
         if self.running:
             parts.append(f"{self.running} running")
         if self.upcoming:
@@ -94,7 +97,7 @@ class QueueRecords(Records):
                     key, members[0]["groupName"], key in folded, len(indices),
                     sum(j["state"] == "Running" for j in members),
                     sum(bool(j.get("needsMe")) for j in members),
-                    any(j["id"] == upcoming for j in members))
+                    any(j["id"] == upcoming for j in members),members[0].get("batchSummary",""))
                 self.order.append(None)
                 if key not in folded:
                     self.order.extend(indices)
@@ -204,10 +207,14 @@ class BlockDelegate(Delegate):
         end = action.left() - 16
         for text in reversed(h.details()):
             width = painter.fontMetrics().horizontalAdvance(text)
-            if end - width < x + 110:
+            if text.startswith("Defaults · ") and end - width < x + 190:
+                # Leave room for the name on a scaled display. Full preferences remain in the tooltip.
+                text = "Defaults · " + " · ".join(text.split(" · ")[-2:])
+                width = painter.fontMetrics().horizontalAdvance(text)
+            if end - width < x + (160 if text.startswith("Defaults · ") else 110):
                 continue
             end -= width
-            color = (BLUE if "running" in text else MINT if text == "Up next"
+            color = (BLUE if "running" in text else MINT if text == "Up next" or text.startswith("Defaults · ")
                      else AMBER if text.startswith("Needs me") else MUTED)
             painter.setPen(paint(color))
             painter.drawText(QRect(end, rect.top(), width+2, rect.height()), align, text)

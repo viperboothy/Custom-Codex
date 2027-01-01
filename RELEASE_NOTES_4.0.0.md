@@ -65,6 +65,17 @@ Running, completed and already scheduled tasks are skipped. Other profiles, lock
 
 With the queue table focused, **Ctrl+click** adds or removes a row, **Shift+click** selects a range and **Ctrl+A** selects eligible rows in view. In selection mode use **Space** to toggle a task and **Esc** to leave. On a project heading, **Ctrl+Enter** reviews the block or selects it in selection mode. On macOS use Command in place of Ctrl.
 
+## Set batch defaults
+
+1. In **Queue**, right-click a project heading, even a collapsed one, and choose **Set batch defaults…**. You can also right-click in **Projects** or open the same controls from **New task**, a task selection, **Schedule and limits** or **Roadmap and goals**.
+2. Choose a model, reasoning effort, speed and agent count. Available speeds depend on the model. **Fast** and **Ultrafast** can use more allowance. **Single agent** keeps the usual start settings. **2–8 workers** adds a separate lead and holds each eligible task for review, even with automatic start on.
+3. Check the current tasks to update. The list calls out tasks outside the filter and explains skips. Leave **Use for future tasks in this project** on for new work in the same profile. Clear the task selection to change future work only. Untick the future option to change current tasks only. **Reset defaults** followed by **Save defaults** clears the future preference and leaves existing tasks alone.
+4. Use **Review team** on a task or **Review teams** in a selection. Confirm assignments, the budget and any edit access separately for each team. Cancelling stops the remaining reviews. A lead's plan needs approval before workers start. **Max running**, spending limits and folder rules still apply.
+
+**One-task changes.** Use the agent picker in **New task** or **Task settings**. **More → Use one agent for this task** releases the review hold and leaves the task waiting for manual start. A task already started, a shared chat, paid-only work and a team already created keep their settings. Checklists, existing conversations and tasks with dependencies or automatic checks need individual review before any split.
+
+**Roadmap work.** Approved items keep their reviewed steps. A team uses one worker per independent step, with 2–8 steps. A matching worker count preselects the team option. Review the assignments and budget before creating it. For several approved items choose **Review teams…** to go through them in order, or explicitly queue the steps without teams.
+
 ## What Blocked means
 
 **Queue** uses each task’s own evidence. Select a row for details. A failed required test or browser check shows **Blocked** and names the check. A missing or failed prerequisite can block the task that needs it. Waiting for a running task, an allowance reset or an open slot is ordinary waiting. Paused jobs stay paused.

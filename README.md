@@ -6,6 +6,8 @@ Custom Codex is an independent desktop client for local Codex projects. Send dir
 
 **Right-click where you are working.** Right-click a task, project, chat, block heading or roadmap row to see its actions. Use **Shift+F10** on a focused row. A right-click on an empty part of the main window offers page shortcuts and **Go to**. Text fields keep their usual editing menus.
 
+**Set defaults for a project.** In Queue, right-click a project heading and choose **Set batch defaults…**. Choose a model, effort, speed such as **Fast** when supported, and **Single agent** or **2–8 workers**. Tick the current tasks to change. Leave **Use for future tasks in this project** on to remember those choices. Tasks with workers wait for you to review each team and its budget. See [batch defaults and one-task overrides](RELEASE_NOTES_4.0.0.md#set-batch-defaults).
+
 **Split one task into agents.** In **Queue**, select one unfinished project task and choose **Split into agents…**. Or tick one task in the project picker. For a paused or staged checklist the team works on the next unfinished item and keeps your original task on hold. Choose 2–8 workers. Enter a combined token cap or explicitly tick **No limit**, then review **Assignments**. The original task cap, individual limits, reserve and daily limits still apply. Workers start read-only. The lead proposes the plan for your approval and combines the results. See [worker access and concurrency](RELEASE_NOTES_4.0.0.md#split-a-task-into-agents).
 
 **Move a task between ChatGPT and Codex.** Select an independent task and choose **More → Move task to…**. The next turn opens a fresh chat in the destination. See [moving work and finding previous chats](RELEASE_NOTES_4.0.0.md#move-a-task-between-profiles).

@@ -126,7 +126,7 @@ def move_profile(ws, job, data):
         updated["pastChats"] = [*history, bookmark]
     for field in ("lastTurn", "manualTurn", "lastSource", "readySource", "waitForRelease", "codexModel",
                   "selectedModel", "effort", "speed", "projectId", "waitingSince", "pauseAfter", "pendingRule",
-                  "milestone", "recovered", "approved", "includedRepair"):
+                  "milestone", "recovered", "approved", "includedRepair", "teamWorkers"):
         updated.pop(field, None)
     # The included-only mode is also used for older checklists. A folder rule alone
     # must not switch a transferred task to a paid API, even on a later run.
@@ -257,7 +257,13 @@ def operate(ws, job, data):
     op = data["op"]
     if job["profile"] != ws.settings["profile"]:
         raise ValueError("Switch to the matching profile.")
-    if op == "confirm_task":
+    if op == "single_agent":
+        if (not job.get("teamWorkers") or job["state"] not in ("Paused","Staged","Review") or
+                tuple(data.get("expected", ())) != revision(job)):
+            raise ValueError("Review the latest team request first.")
+        job.pop("teamWorkers")
+        note = "One agent selected for this task. Manual start still required."
+    elif op == "confirm_task":
         if tuple(data.get("expected", ())) != revision(job):
             raise ValueError("The task changed. Review its latest result first.")
         note = task_stats.confirm_turn(job, data.get("value"))
@@ -294,6 +300,8 @@ def operate(ws, job, data):
     elif op == "configure":
         changes = check(ws, job, data)
         if job["state"] == "Running":
+            if "workers" in data:
+                raise ValueError("Pause the running task before changing the team.")
             rule = project_rule(ws.settings, job["profile"], job["folder"])["fallback"]
             if job.get("nextSettings") and job.get("pendingRule", rule) != rule and "expectedRule" not in data:
                 raise ValueError("Reopen Task settings to review the changed folder allowance.")
@@ -311,6 +319,11 @@ def operate(ws, job, data):
             job.pop("nextSettings", None)
             job.pop("pendingRule", None)
             note = "Settings saved. The current start state is unchanged."
+            if "workers" in data or job.get("teamWorkers"):
+                import batch_defaults
+                batch_defaults.edit_workers(ws,job,data.get("workers",job.get("teamWorkers")))
+                note = ("Waiting for team review." if job.get("teamWorkers") else
+                        "One agent selected. Manual start still required.")
     elif op == "pause_after":
         if job["state"] != "Running" or ws.run_for(job) is None:
             raise ValueError("This task is no longer running.")
@@ -321,8 +334,9 @@ def operate(ws, job, data):
         job.pop("pendingRule", None)
         note = "Discarded changes for the next turn."
     elif op == "duplicate":
+        # Copy the explicit model and project. A folder match alone cannot opt the copy into a team.
         copy = ws.prepare_job(dict(profile=job["profile"], title=("Copy of " + job["title"])[:90],
-            folder=job["folder"], prompt=job["prompt"], auto=False, pc=False,
+            folder=job["folder"], prompt=job["prompt"], auto=False, pc=False, workers=1,
             model=job.get("selectedModel", ""), effort=job.get("effort", ""), speed=job.get("speed", ""),
             payment="project", checkpoint=bool(job.get("checkpoint")), webCheck=job.get("webCheck","")))
         for key in ("milestone",*task_limits.FIELDS,"taskPriority","testCommand","projectId","queueProject","reportEnabled"):

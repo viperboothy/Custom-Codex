@@ -30,6 +30,7 @@ import task_stats
 import roadmap
 import task_limits
 import queue_policy
+import batch_defaults
 import shared_chat
 import release_plan
 import recovery
@@ -401,6 +402,8 @@ class Workspace:
         return ''
 
     def route(self, job, report=None, by_id=None):
+        if job.get("teamWorkers"):
+            return Route("", batch_defaults.REVIEW)
         if job.get("reviewTeam"):
             return Route("", roadmap.TEAM_HOLD)
         if job.get("sharedChat") and job["state"] != "Done" and (why := shared_chat.hold(self, job, by_id)):
@@ -1069,10 +1072,13 @@ class Workspace:
             job.update(continuous=checklist_key, approved=deepcopy(steps))
         if thread and item['active']:
             job['manualTurn'] = item['lastTurn']
+        batch_defaults.prepare(self, job, data, validated_project)
         return job
 
     def _request_run(self, job, data):
         """Validate and prepare one request. Only the normal scheduler starts a turn."""
+        if job.get("teamWorkers"):
+            raise ValueError(batch_defaults.REVIEW)
         op = data["op"]
         if job.get("limitComplete"):
             raise ValueError("This task finished. Review the result in Task limits.")
@@ -1184,6 +1190,8 @@ class Workspace:
                 raise ValueError('Reconnect your Codex account first.')
             if op in ("queue_selected", "start_selected"):
                 return self._selected_tasks(data)
+            if op == "batch_defaults":
+                return batch_defaults.save(self, data)
             if op == 'add':
                 job = self.prepare_job(data)
                 profile, folder = job['profile'], job['folder']
@@ -1390,7 +1398,7 @@ class Workspace:
                 if job.get("ownerHold") and op not in ("up", "down", "remove"):
                     raise ValueError("Locked for manual review. Release the hold from More first.")
                 if op in ('configure', 'duplicate', 'pause_after', 'clear_changes', 'task_spend', 'task_limits',
-                          'confirm_task'):
+                          'confirm_task','single_agent'):
                     before = deepcopy(job)
                     events = self.events.copy()
                     try:
@@ -1469,6 +1477,8 @@ class Workspace:
                         raise ValueError('Remove this prerequisite from dependent tasks first.')
                     self.jobs.remove(job)
                 elif op == 'auto':
+                    if job.get("teamWorkers"):
+                        raise ValueError(batch_defaults.REVIEW)
                     if job.get('manualTurn'):
                         raise ValueError('This chat was active when queued. Start it manually with Run once first.')
                     job['auto'] = not job['auto']

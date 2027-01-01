@@ -5,6 +5,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QListWidget, QListWidgetItem, QTabWidget, QWidget
 
 import roadmap
+import batch_defaults
+from models import SPEED_NAMES
 import task_limits
 from queue_selection import TaskChoices
 from routing import PENDING
@@ -48,8 +50,17 @@ def no_limit_option(tokens, *, checked=False, locked=False):
 
 
 def _models(home, project):
-    return [("", "Codex default")] + [(name, m.get("name", name))
-        for name, m in home.state["catalog"][project["profile"]].get("models", {}).items()]
+    prefs = batch_defaults.read(home.state["settings"],project["key"])
+    catalog = home.state["catalog"][project["profile"]].get("models", {})
+    values = [("", "Codex default")]
+    for ident, info in catalog.items():
+        caption = info.get("name",ident)
+        if ident == prefs["model"]:
+            caption += " · " + " · ".join(filter(None,(prefs["effort"],SPEED_NAMES[prefs["speed"]])))
+        values.append((ident,caption))
+    if prefs["model"] and prefs["model"] not in catalog:
+        values.append((prefs["model"],"Unavailable · " + prefs["model"]))
+    return values
 
 
 class QueueItems(Dialog):
@@ -57,6 +68,7 @@ class QueueItems(Dialog):
     def __init__(self, board, rows):
         super().__init__(board, "Select approved work", 675, "Queue selected")
         self.home, self.project, self.rows = board.home, board.project, rows
+        self.defaults = batch_defaults.read(self.home.state["settings"],self.project["key"])
         self.start = False
         fit(self, 900, 620)
         self.count = label("", "tag")
@@ -71,7 +83,7 @@ class QueueItems(Dialog):
             detail = reason or f"{item['priority']}  ·  {item['kind']}  ·  Steps {len(roadmap.steps_for(item))}"
             self.items.add_choice(item["title"] + "\n" + detail, None if reason else False)
         self.folder = Combo("Working folder for all selected items", self.project["folders"])
-        self.model = Combo("Codex model for all selected items", _models(self.home, self.project))
+        self.model = Combo("Codex model for all selected items", _models(self.home, self.project),self.defaults["model"])
         self.tokens = _tokens()
         self.tokens.setSpecialValueText("No extra cap")
         self.tokens.setAccessibleName("Codex token limit per roadmap item")
@@ -87,9 +99,14 @@ class QueueItems(Dialog):
                   "Queue holds all steps for later. Start requests one run per step in order within each item. "
                   "Codex only, with individual approvals and existing checkpoints. Auto, teams and desktop tools are off.")
         self.start_btn = button("Start selected", self.start_now, "compact")
+        self.review_teams = button("Review teams…",self.review_each,"compact",
+                                   "Review each selected item with 2–8 steps. Each team requires its own budget.")
+        self.actions.insertWidget(0,self.review_teams)
+        if self.defaults["workers"]>1:
+            self.save_btn.setText("Queue without teams")
         self.actions.addWidget(self.start_btn)
         self.items.currentRowChanged.connect(self.show_item)
-        self.item_menu(self.items, self.save_btn, self.start_btn)
+        self.item_menu(self.items, self.review_teams, self.save_btn, self.start_btn)
         self.items.itemChanged.connect(self.update_count)
         self.tokens.valueChanged.connect(self.update_count)
         self.folder.currentIndexChanged.connect(self.update_count)
@@ -118,8 +135,29 @@ class QueueItems(Dialog):
                            if limit else "Daily limits and your Codex reserve apply to every task.")
         available = bool(sizes and enough and self.folder.currentData())
         self.save_btn.setEnabled(available)
+        self.review_teams.setEnabled(bool(sizes) and all(2<=n<=roadmap.MAX_TEAM for n in sizes))
         self.start_btn.setEnabled(available and self.enabled)
-        self.start_btn.setText(f"Start {n} " + ("task" if n == 1 else "tasks"))
+        self.start_btn.setText("Start without teams" if self.defaults["workers"]>1 else
+                               f"Start {n} " + ("task" if n == 1 else "tasks"))
+
+    def review_each(self):
+        reviewed = 0
+        for i in self.items.checked_rows():
+            box = QueueReview(self.home,self.project,self.rows[i])
+            box.team.setChecked(True)
+            box.folder.select(self.folder.currentData())
+            box.model.select(self.model.currentData())
+            box.tokens.setValue(self.tokens.value())
+            box.test.setText(self.test.text())
+            for _,folder,model in box.workers:
+                folder.select(self.folder.currentData())
+                model.select(self.model.currentData())
+            if not box.exec():
+                break
+            reviewed += 1
+        if reviewed:
+            self.home.note(f"Created {reviewed} reviewed team(s). Review each lead’s plan before workers start.")
+            self.accept()
 
     def start_now(self):
         self.start = True
@@ -132,7 +170,7 @@ class QueueItems(Dialog):
         selected = [self.rows[i] for i in self.items.checked_rows()]
         ids = roadmap.queue_items(self.home.ws, self.project["key"], selected, folder=self.folder.currentData(),
                                   model=self.model.currentData(), budget=self.tokens.value(),
-                                  test=self.test.text(), start=self.start)
+                                  test=self.test.text(), start=self.start, expected_defaults=self.defaults)
         self.home.note(("Start requested" if self.start else "Queued for manual start") + f" · {len(ids)} tasks")
 
 
@@ -148,6 +186,7 @@ class QueueReview(Dialog):
         self.body.addLayout(row((short_label(item["title"], "brand"), 1), label(item["priority"], "tag")))
         folders = project["folders"]
         models = _models(home, project)
+        self.defaults = batch_defaults.read(home.state["settings"],project["key"])
         self.tabs = QTabWidget()
         self.tabs.setAccessibleName("Review work and agents")
         self.body.addWidget(self.tabs, 1)
@@ -158,7 +197,7 @@ class QueueReview(Dialog):
         self.explain = hint("")
         overview.addWidget(self.explain)
         self.folder = Combo("Working folder", folders)
-        self.model = Combo("Codex model", models)
+        self.model = Combo("Codex model", models,self.defaults["model"])
         self.folder_label = label("Working folder", "subhead")
         self.model_label = label("Model", "subhead")
         overview.addLayout(row((self.folder_label, 3), (self.model_label, 2)))
@@ -196,7 +235,7 @@ class QueueReview(Dialog):
                 role.setMaxLength(48)
                 role.setText(f"Worker {i}")
                 folder = Combo(f"Folder for worker {i}", folders)
-                model = Combo(f"Model for worker {i}", models)
+                model = Combo(f"Model for worker {i}", models,self.defaults["model"])
                 fields.addLayout(row((role, 2), (folder, 3), (model, 2)))
                 roles.addWidget(card)
                 self.workers.append((role, folder, model))
@@ -209,6 +248,7 @@ class QueueReview(Dialog):
         self.no_limit.toggled.connect(self.update_fields)
         self.tokens.valueChanged.connect(self.update_fields)
         self.auto.toggled.connect(self.update_fields)
+        self.team.setChecked(self.team.isEnabled() and self.defaults["workers"]==self.count)
         self.update_fields()
 
     def update_fields(self, *_):
@@ -222,9 +262,12 @@ class QueueReview(Dialog):
         self.parallel_label.setVisible(team)
         self.folder_label.setText("Lead folder" if team else "Working folder")
         self.model_label.setText("Lead model" if team else "Model")
-        self.explain.setText(
-            f"Review the {self.count} roles on Assignments. The lead needs your approval before workers can start."
-            if team else f"{self.count} task(s), one after the other. Teams need 2–8 independent steps.")
+        text = (f"Review {self.count} roles on Assignments. Workers can edit their folders after you approve "
+                "the lead’s plan." if team else
+                f"{self.count} task(s), one after the other. Teams need 2–8 independent steps.")
+        if self.defaults["workers"]>1 and self.defaults["workers"] != self.count:
+            text += f" Your default is {self.defaults['workers']} workers. Roadmaps use one worker per approved step."
+        self.explain.setText(text)
         count = self.count + 2 * team
         tokens = self.tokens.value()
         self.tokens.setSpecialValueText("Set a limit" if team else "No task cap")
@@ -248,6 +291,7 @@ class QueueReview(Dialog):
             team=self.team.isChecked(), automatic=self.auto.isChecked(),
             budget=0 if unlimited else self.tokens.value(), no_limit=unlimited,
             parallel=self.parallel.value(), test=self.test.text(), model=self.model.currentData(),
+            expected_defaults=self.defaults,
             roles=[dict(role=name.text(), folder=folder.currentData(), model=model.currentData())
                    for name, folder, model in self.workers])
 

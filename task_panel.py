@@ -228,6 +228,13 @@ class TaskPanel:
         current = next((t for t in state["threads"] if t["id"] == j.get("thread")), None)
         dialog.picker.refresh(state, current, task_selection(j))
         body.addWidget(dialog.picker)
+        import batch_defaults
+        from batch_ui import agent_choices, available, project_key
+        self.workers = Combo("Agents for this task",agent_choices(), j.get("teamWorkers",1))
+        if j.get("teamWorkers") or (available(home,project_key(j)) and not batch_defaults.skip(j,settings)
+                                   and not j.get("thread") and not j.get("continuous")):
+            body.addLayout(row(label("Agents for this task","subhead"),self.workers,1))
+            body.addWidget(hint("Choosing workers holds this task for team review. Project defaults stay unchanged."))
         dialog.payment.currentIndexChanged.connect(dialog.update_payment)
         dialog.update_payment()
         self.auto = tick("Run and auto-resume", j["auto"])
@@ -396,6 +403,8 @@ class TaskPanel:
                     dependsOn=deps, approvalPolicy=(dict(mode=self.policy.currentData(),timeout=self.timeout.currentData())
                                                      if self.override.isChecked() else {}))
         key = self.continuous.currentData()
+        if self.workers.currentData() != j.get("teamWorkers",1):
+            data["workers"] = self.workers.currentData()
         if key != j.get("continuous", "") or (not self.running and "continuous" in j.get("nextSettings",{})):
             data.update(continuous=key, approved=self.steps.get(key,[]))
         return data

@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QCheckBox, QDoubleSpinBox, QTimeEdit, QWidget
 import queue_policy as policy
 import task_limits
 from task_panel import spin
-from ui_parts import Dialog, col, label, message, panel, row, scroller
+from ui_parts import Dialog, button, col, label, message, panel, row, scroller
 
 
 def time_field(name, minutes):
@@ -28,6 +28,11 @@ class Schedule(Dialog):
         self.resize(620, min(598, self.screen().availableGeometry().height() - 48))
         page = QWidget()
         body = col(page, gap=12, pad=(0, 0, 8, 0))
+        from batch_ui import open_defaults
+        self.defaults_btn = button("Set batch defaults…",lambda:open_defaults(home),"compact")
+        body.addLayout(row(label("Project defaults","brand"),1,self.defaults_btn))
+        body.addWidget(label("Choose the Codex model, speed and agents for a project. Batch changes save separately.",
+                             "muted",wrap=True))
         body.addWidget(label("Quiet hours", "brand"))
         self.quiet = QCheckBox("Pause new starts daily")
         self.quiet.setChecked(s["quiet"])

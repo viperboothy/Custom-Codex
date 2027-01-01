@@ -234,6 +234,29 @@ class Menus(test_queue_projects.DesktopCase):
             start.assert_not_called()
         self.assertFalse(table.checked or self.ws.runs)
 
+    def test_batch_defaults_on_folded_block_and_project_use_the_same_owner(self):
+        from batch_ui import BatchDefaults
+        table=self.add_jobs()
+        table.fold_all(True)
+        row=next(iter(table.records.headings))
+        self.assertTrue(table.records.headings[row].collapsed)
+        menu=self.popup(table,row)
+        with patch.object(self.home,"dialog") as opened:
+            action=self.action(menu,"Set batch defaults…")
+            self.assertTrue(action.isEnabled())
+            action.trigger()
+            self.assertEqual(opened.call_args.args[:2],(BatchDefaults,self.key))
+        self.dismiss()
+        self.home.go(0)
+        self.refresh()
+        self.dashboard.open_project(self.key)
+        projects=self.dashboard.table
+        menu=self.popup(projects,projects.currentIndex().row(),keyboard=True)
+        with patch.object(self.home,"dialog") as opened:
+            self.action(menu,"Set batch defaults…").trigger()
+            self.assertEqual(opened.call_args.args[:2],(BatchDefaults,self.key))
+        self.assertFalse(table.checked or self.ws.runs)
+
     def test_split_action_on_unchecked_row_never_uses_some_other_selection(self):
         from queue_selection import StartReview
         table = self.add_jobs()

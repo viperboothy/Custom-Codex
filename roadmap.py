@@ -347,9 +347,10 @@ def steps_for(item):
 
 
 def make_batch(ws, key, expected, *, folder, team=False, roles=(), parallel=1, budget=0,
-               automatic=False, test="", model="", no_limit=False):
+               automatic=False, test="", model="", no_limit=False, expected_defaults=None):
     """Review one goal, optionally with its own team or automatic continuation."""
     with ws.lock:
+        _review_defaults(ws,key,expected_defaults)
         project = _target(ws, key)
         item, batch = _prepare_batch(ws, project, expected, inventory.project_folders(ws, key), folder=folder,
                                      team=team, roles=roles, parallel=parallel, budget=budget,
@@ -360,10 +361,17 @@ def make_batch(ws, key, expected, *, folder, team=False, roles=(), parallel=1, b
         return item["work"]
 
 
-def queue_items(ws, key, selected, *, folder, model="", budget=0, test="", start=False):
+def _review_defaults(ws,key,expected):
+    if expected is not None:
+        import batch_defaults
+        _require(batch_defaults.read(ws.settings,key)==expected,"Batch defaults changed. Review the work again.")
+
+
+def queue_items(ws, key, selected, *, folder, model="", budget=0, test="", start=False, expected_defaults=None):
     """One transaction for multiple approved items. Each keeps its own scope, gates and token cap."""
     from recovery import MAX_BYTES
     with ws.lock:
+        _review_defaults(ws,key,expected_defaults)
         project = _target(ws, key)
         _require(isinstance(selected, (list, tuple)) and selected, "Select at least one approved item.")
         _require(type(start) is bool, "Choose a start mode.")
@@ -437,6 +445,8 @@ def _release_original(ws,item,jobs=None):
 
 def split_hold(ws, job):
     import queue_policy
+    if job.get("teamWorkers") and job.get("recovered"):
+        return "This task was restored. Choose More → Use one agent for this task, then review it individually."
     if reason := queue_policy.selection_hold(job, ws.settings["profile"]):
         return {"Already running":"Pause the running task and wait for it to stop before splitting.",
                 "Already scheduled":"Pause this scheduled task before splitting.",
@@ -542,6 +552,7 @@ def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=
         task_control.validate_test(test)
     profile = ws.settings["profile"]
     batch, base = [], scope(item)
+    preferences = ws.settings.get("batchDefaults", {}).get(key, {})
 
     def add(stage, role, work, directory, chosen, parents=(), gate="Automatic"):
         fallback = project_rule(ws.settings, profile, directory)["fallback"]
@@ -551,6 +562,11 @@ def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=
         values = dict(folder=directory, profile=profile, projectKey=key, queueProject=key, payment="project",
                       expectedRule=fallback, model=chosen, title=role + " · " + item["title"],
                       prompt=base + "\n\n" + work, pc=False, auto=automatic, limitTokens=budget // count)
+        # Only a matching choice in the roadmap review inherits project effort and speed.
+        if source is None and chosen and chosen == preferences.get("model"):
+            values.update(effort=preferences["effort"], speed=preferences["speed"])
+        if source is not None and chosen and chosen == source.get("selectedModel"):
+            values.update(effort=source.get("effort",""),speed=source.get("speed",""))
         job = ws.prepare_job(values, validated_project=project)
         _require(job["folder"] == directory, "The working folder changed. Refresh projects and try again.")
         job.update(boardTask=item["id"], boardStage=stage, boardRole=role, boardGate=gate,
@@ -561,8 +577,6 @@ def _prepare_batch(ws, project, expected, folders, *, folder, team=False, roles=
             job["payment"] = "legacy"
             if job["chatMode"] == "development":
                 job["checkpoint"] = bool(source.get("checkpoint"))
-            if chosen == source.get("selectedModel") and chosen:
-                job.update(effort=source.get("effort", ""), speed=source.get("speed", ""))
         if item["milestone"]:
             job["milestone"] = item["milestone"]
         if stage == "step" and test:

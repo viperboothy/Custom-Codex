@@ -239,6 +239,8 @@ class Dashboard(QWidget):
         key = project["key"]
         menu.current = lambda: bool(self.selection and self.selection["key"] == key and self.isVisible())
         menu.buttons(self.overview, self.queue_tasks, self.roadmap)
+        from batch_ui import available, open_defaults
+        menu.entry("Set batch defaults…",lambda: open_defaults(self.home,key),available(self.home,key))
         menu.addSeparator()
         menu.buttons(self.new_here, self.new_chat, self.switch)
         menu.addSeparator()

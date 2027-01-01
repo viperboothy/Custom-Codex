@@ -38,6 +38,10 @@ def task_status(job, jobs_by_id=None):
     state = job["state"]
     if job.get("reviewTeam"):
         return "Paused", "Original on hold for its agent team"
+    if job.get("teamWorkers") and not (job.get("ownerHold") or job.get("limitReason")):
+        if job.get("recovered"):
+            return "Review", "Restored task · choose one agent before reviewing"
+        return "Review team", f"{job['teamWorkers']} workers"
     if state == "Paused" or job.get("ownerHold") or job.get("limitReason"):
         return state, ("Manual review only" if job.get("ownerHold") else job.get("limitReason") or "")
     after = job.get("sharedChat", {}).get("after")

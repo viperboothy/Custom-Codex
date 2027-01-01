@@ -72,9 +72,12 @@ class SplitTask(Dialog):
             self.project.select(job.get("queueProject"))
             self.project.setEnabled(False)
         setup.addLayout(row(label("Project","subhead"), (self.project,1)))
-        self.number = spin("Number of workers",2,roadmap.MAX_TEAM,2)
+        import batch_defaults
+        preset = batch_defaults.read(home.state["settings"],self.project.currentData())
+        workers = job.get("teamWorkers") or max(2,preset["workers"])
+        self.number = spin("Number of workers",2,roadmap.MAX_TEAM,workers)
         limit = home.state["settings"]["maxRunning"]
-        self.parallel = spin("Concurrent workers",1,2,min(2,limit))
+        self.parallel = spin("Concurrent workers",1,workers,min(workers,limit))
         self.tokens = _tokens(job.get("limitTokens",0))
         self.tokens.setSpecialValueText("Set a limit")
         if job.get("limitTokens"):
@@ -151,8 +154,10 @@ class SplitTask(Dialog):
         if self.job.get("limitTokens"):
             share += " The original task cap applies."
         edit = sum(w.isChecked() for *_,w in self.workers[:count])
-        self.summary.setText(share + " " +
-            f"Up to {min(self.parallel.value(),limit)} workers at once with Queue → Max running set to {limit}. "
+        from batch_ui import describe
+        parallel = min(self.parallel.value(),limit)
+        self.summary.setText(describe(self.job,review=False) + "\n" + share + " " +
+            f"Up to {parallel} worker{'s' if parallel != 1 else ''} at once with Queue → Max running set to {limit}. "
             + (f"{edit} workers can edit files." if edit else
                "All workers are read-only. Choose Allow edits on Assignments for development."))
         why = roadmap.split_hold(self.home.ws,self.job)
