@@ -21,14 +21,16 @@ from conversation import Conversation
 from attachments import validate as check_attachments
 from chat_context import READ_ONLY, direct_mode, library, memory_context, visible_prompt
 from chat_sync import ChatSync
-from locations import LINUX, STATE, WINDOWS, atomic_json, child_options, python_command
+from locations import LINUX, STATE, WINDOWS, child_options, python_command
 from models import SPEED_NAMES, speed_id, valid_id, validate_choice, turn_params
 import inventory
 import approval_policy as approvals
 import task_control
 import task_stats
+import roadmap
 import task_limits
 import queue_policy
+import shared_chat
 import release_plan
 import recovery
 from routing import priority_of
@@ -143,6 +145,7 @@ class Workspace:
         queue_policy.recover(self.settings)
         self.shared_meter = task_limits.WindowMeter(None)
         inventory.migrate_queue_chats(self.settings, self.jobs)
+        self.previous_version = self.settings.get("appVersion")
         self.settings['appVersion'] = recovery.locations.VERSION
         # Preserve manually configured folders from older workspaces.
         self.settings.setdefault('addedProjects', {k: list(v) for k, v in self.settings['projects'].items()})
@@ -155,6 +158,8 @@ class Workspace:
         self.limits, self.error, self.checked = None, '', 0
         self.threads, self.thread_error = [], ''
         self.runs = ()
+        self.side_request = None
+        self.held_followups = {}
         self.media = None
         self.approvals = {}
         self.previews = set()
@@ -183,8 +188,7 @@ class Workspace:
                 job['state'] = 'Review'
                 job.pop("pauseAfter", None)
                 job["recovered"] = True
-                if job.get("startedAt"):
-                    job["interruptedAt"] = job.pop("startedAt")
+                task_stats.interrupt(job)
                 if job.get("source") == "codex" and job.get("sent"):
                     if job.get("limitTokens"):
                         job["missingTokens"] = True
@@ -232,6 +236,9 @@ class Workspace:
         return next((r for r in self.runs if r.job is job), None)
 
     def start_run(self, run):
+        if run.job.get("direct"):
+            run.job["startedAt"] = self.chat.started_at = time.time()
+            self.chat.ended_at = None
         self.runs += (run,)
         try:
             run.worker = self.worker = daemon(run.execute)
@@ -246,6 +253,9 @@ class Workspace:
             self.record(run.job, "Review", note)
 
     def end_run(self, run):
+        if run.job.get("direct") and self.chat.ident == run.job["id"]:
+            self.chat.finish_timer(run)
+            self.chat.busy = False
         self.runs = tuple(r for r in self.runs if r is not run)
         for key, item in list(self.approvals.items()):
             if item.get("owner") is run:
@@ -254,26 +264,33 @@ class Workspace:
                 self.approvals.pop(key)
 
     def save(self):
-        atomic_json(self.file, dict(settings=self.settings, jobs=self.jobs, events=self.events))
+        recovery.save_queue(self.file, dict(settings=self.settings, jobs=self.jobs, events=self.events))
 
-    def record(self, job, kind, text, alert=False):
+    def _add_event(self, job, kind, text, alert=False, request=""):
+        """Append activity under the lock. The caller commits the complete operation."""
+        now = time.time()
+        if job:
+            job['modified'] = now
+        self.events.append({'job': job['id'] if job else '', 'title': job['title'] if job else '',
+                            'time': now, 'kind': kind, 'text': text[:32000],
+                            'run': job['runs'] if job else 0})
+        self.events = self.events[-750:]
+        if alert:
+            history = self.settings.setdefault('notifications', [])
+            history.append(dict(time=now, profile=job['profile'] if job else self.settings['profile'],
+                                job=job['id'] if job else '', title=job['title'] if job else '',
+                                kind=kind, text=text[:250]))
+            if request:
+                history[-1]["request"] = request
+            del history[:-200]
+
+    def record(self, job, kind, text, alert=False, *, request=""):
         if job and job.get('direct'):
             self.chat.event(job, kind, text)
             if alert and self.settings['notify']:
                 daemon(self.notifier, kind, "Direct chat")
             return
-        if job:
-            job['modified'] = time.time()
-        if alert:
-            history = self.settings.setdefault('notifications', [])
-            history.append(dict(time=time.time(), profile=job['profile'] if job else self.settings['profile'],
-                                job=job['id'] if job else '', title=job['title'] if job else '',
-                                kind=kind, text=text[:250]))
-            del history[:-200]
-        self.events.append({'job': job['id'] if job else '', 'title': job['title'] if job else '',
-                            'time': time.time(), 'kind': kind, 'text': text[:32000],
-                            'run': job['runs'] if job else 0})
-        self.events = self.events[-750:]
+        self._add_event(job, kind, text, alert, request)
         self.save()
         if alert and self.settings['notify']:
             daemon(self.notifier, kind, job['title'] if job else text[:160])
@@ -324,8 +341,9 @@ class Workspace:
             speeds = {r.job["id"]: speed_id(getattr(getattr(r, "client", None), "run_speed", ""))
                       for r in self.runs if not r.job.get("direct") and getattr(r, "turn", None)
                       and getattr(r, "source", None) == "codex"}
+            by_id = {j["id"]: j for j in self.jobs}
             for job in ordered(self.jobs, self.settings):
-                route = self.route(job, report)
+                route = self.route(job, report, by_id)
                 wait = queue_policy.waiting(self, job, route, report, now)
                 if job["state"] in PENDING:
                     # With a single slot every writer will be gone by the next
@@ -344,6 +362,8 @@ class Workspace:
                                  rule=dict(project_rule(self.settings, job['profile'], job['folder']),
                                            priority=priority_of(job, self.settings)),
                                  route=route.source, reason=route.reason))
+                row = jobs[-1]
+                row["taskStatus"], row["taskDetail"] = task_stats.task_status(row, by_id)
             threads = self.visible_threads()
             catalog = self.catalog.copy()
             if threads is not self.threads:
@@ -362,6 +382,8 @@ class Workspace:
                 revision=self.catalog_revision, scanning=self.scanning,
                 syncedAt=self.synced_at.copy(),
                 catalogErrors=self.catalog_errors.copy(), accountChanged=self.account_changed,
+                pendingQuestions=[(r.job["profile"], r.job["thread"]) for r in self.runs
+                                  if getattr(r, "activity", None) and r.activity.pending],
                 approvals=[p['public'] for p in self.approvals.values() if not p['ready'].is_set()])
 
     def chat_hold(self, job):
@@ -378,7 +400,11 @@ class Workspace:
             return 'Chat changed. Review it and queue a new continuation.'
         return ''
 
-    def route(self, job, report=None):
+    def route(self, job, report=None, by_id=None):
+        if job.get("sharedChat") and job["state"] != "Done" and (why := shared_chat.hold(self, job, by_id)):
+            return Route("", why)
+        if job.get("boardTask") and (why := roadmap.hold(self, job)):
+            return Route("", why)
         if job.get("ownerHold"):
             return Route("", "Manual review only · automatic starts locked")
         if job.get("limitComplete"):
@@ -462,6 +488,8 @@ class Workspace:
             raise ValueError('This chat is unavailable. Refresh local chats.')
         if current and self.chat.busy:
             raise ValueError('Finish or stop the current reply before changing its project.')
+        if shared_chat.reserved(self, profile, thread):
+            raise ValueError("Finish or leave the shared chat before changing its project.")
         target = next((r for r in inventory.indexed_rows(profile, catalog, self.settings, self.jobs)
                        if project and inventory.assignment(r) == project
                        and r['key'] not in self.settings['hiddenProjects']), None)
@@ -922,6 +950,10 @@ class Workspace:
 
     def assign_queue_project(self, job, data):
         """Save the task and its linked conversation in one local write."""
+        if job.get("sharedChat") and any(
+                j.get("sharedChat", {}).get("batch") == job["sharedChat"]["batch"] and j["state"] != "Done"
+                for j in self.jobs):
+            raise ValueError("Finish or leave the shared chat before changing its project.")
         profile = job["profile"]
         if (profile not in self.catalog or profile != data["profile"] or
                 data.get("expected") != job.get("queueProject") or data["folder"] != job["folder"]):
@@ -967,7 +999,7 @@ class Workspace:
         else:
             self.catalog_revision += 1
 
-    def prepare_job(self, data):
+    def prepare_job(self, data, *, validated_project=None):
         """Validate a queue request without changing settings or dispatching a task. Caller holds lock."""
         if data.get('profile', self.settings['profile']) != self.settings['profile']:
             raise ValueError('Switch to the matching profile before queueing work.')
@@ -1000,9 +1032,11 @@ class Workspace:
         checklist_key = data.get('continuous')
         project_key = checklist_key or data.get('projectKey')
         if project_key:
-            row = next((r for r in inventory.indexed_rows(profile, self.catalog[profile],
-                        self.settings, self.jobs) if r['key'] == project_key), None)
-            if (not row or folder not in row['folders'] or project_key in self.settings['hiddenProjects']
+            # A roadmap transaction already resolved this row through queue_target under this lock.
+            row = validated_project or next((r for r in inventory.indexed_rows(
+                profile, self.catalog[profile], self.settings, self.jobs) if r['key'] == project_key), None)
+            if (not row or row["key"] != project_key or row["profile"] != profile
+                    or folder not in row['folders'] or project_key in self.settings['hiddenProjects']
                     or (thread and not any(t['id'] == thread for t in row['threads']))):
                 raise ValueError('Choose the task in its original project and folder.')
         if checklist_key:
@@ -1026,7 +1060,7 @@ class Workspace:
             job['projectId'] = row['projectId']
         link = data.get("queueProject")
         if link is not None:
-            if link != "":
+            if link != "" and not (validated_project and project_key and link == project_key):
                 self.queue_target(profile, link)
             job["queueProject"] = link
         if checklist_key:
@@ -1034,6 +1068,108 @@ class Workspace:
         if thread and item['active']:
             job['manualTurn'] = item['lastTurn']
         return job
+
+    def _request_run(self, job, data):
+        """Validate and prepare one request. Only the normal scheduler starts a turn."""
+        op = data["op"]
+        if job.get("limitComplete"):
+            raise ValueError("This task finished. Review the result in Task limits.")
+        if reason := task_limits.reached(job):
+            raise ValueError(reason + ". Review Task limits before continuing.")
+        if job.get("nextSettings"):
+            raise ValueError("Review pending task settings before resuming.")
+        if op == 'fix' or job.get('webFailed'):
+            if op != 'fix' or not job.get('webFailed') or not job.get('webCheck'):
+                raise ValueError('Use Fix and retest to review a failed browser check.')
+            if job.get('fixes',0) >= job.get('maxFixes', run_checks.MAX_FIXES):
+                raise ValueError('Three repair attempts used. Review the project before creating another task.'
+                                 if job.get('maxFixes', 3) == 3 else 'Task repair limit reached.')
+            if data.get('report') != job.get('webReport') or job['state'] not in ('Review', 'Paused'):
+                raise ValueError('The report changed. Review the task again.')
+        if self.settings['profile'] != job['profile']:
+            raise ValueError('Choose the matching profile under Account → Profile.')
+        if not self.settings['enabled']:
+            raise ValueError('Enable the queue first.')
+        if hold := self.chat_hold(job):
+            self.scan.set()
+            raise ValueError(hold + ' Refresh the project list and try again.')
+        if self.checklist_changed(job):
+            raise ValueError('Checklist changed. Remove this task and queue the updated list.')
+        if job.get('manualTurn'):
+            # That exact turn can finish after the user queues it. Recheck its ID
+            # and the folder against the server immediately before resuming.
+            job.update(lastTurn=job['manualTurn'], updated=None)
+        elif op == 'fix':
+            job.update(fixPending=True, webFailed=False, sent=False)
+        elif job['state'] == 'Review' and not job.get("sharedChat"):
+            job.update(lastTurn=None, updated=None)
+        job.pop('waitForRelease', None)
+        job.pop("recovered", None)
+        job.pop("limitReason", None)
+        job.setdefault("queuedAt", time.time())
+        job.update(state='Queued', once=True, after=0, stalls=0)
+
+    def _selected_tasks(self, data):
+        """Called under the workspace lock. Commit exactly the reviewed set or none of it."""
+        start = data["op"] == "start_selected"
+        share = data.get("shareChat", False)
+        if type(share) is not bool:
+            raise ValueError("Review the conversation choice.")
+        selection = data.get("selection")
+        if not isinstance(selection, (tuple, list)) or not selection:
+            raise ValueError("Select at least one task.")
+        jobs = {j["id"]: j for j in self.jobs}
+        owners = None
+        changes = []
+        for token in selection:
+            if not isinstance(token, (tuple, list)) or not token or not isinstance(token[0], str):
+                raise ValueError("Review your task selection again.")
+            job = jobs.pop(token[0], None)
+            owner = None
+            if job and "queueProject" not in job:
+                if owners is None:
+                    view = dict(catalog=self.catalog, jobs=self.jobs, settings=self.settings, connectedProfiles=bool(self.owner))
+                    owners = inventory.queue_owners(inventory.project_rows(view))
+                owner = owners.get((job["profile"], job["id"]), {}).get("key", "")
+            if not job or tuple(token) != queue_policy.selection_token(job, self.settings, owner=owner):
+                raise ValueError("A selected task or folder rule changed. Review the selection again.")
+            if reason := queue_policy.selection_hold(job, self.settings["profile"]):
+                raise ValueError(job["title"] + " · " + reason)
+            if job.get("boardTask"):
+                roadmap.guard(self, job, {"op": "run"})
+            if not start and not share and job["state"] == "Staged":
+                continue
+            updated = job.copy()
+            if share and "queueProject" not in updated:
+                updated["queueProject"] = owner
+            if start:
+                self._request_run(updated, {"op": "run"})
+            else:
+                # Staged stays outside PENDING, even after restart or an Auto preference change.
+                updated.update(state="Staged", once=False)
+                updated.setdefault("queuedAt", time.time())
+            changes.append((job, job.copy(), updated))
+        if share:
+            shared_chat.link(self, [updated for _, _, updated in changes])
+        if not changes:
+            return
+        previous = list(self.events)
+        try:
+            for job, _, updated in changes:
+                job.clear()
+                job.update(updated)
+                note = ("Requested one run when available." if start else
+                        "Queued for manual start. Use Run once or Start selected.")
+                self._add_event(job, "Queue", (task_stats.shared_label(job) + " · " if share else "") + note)
+            self.save()
+        except Exception:
+            for job, before, _ in changes:
+                job.clear()
+                job.update(before)
+            self.events = previous
+            raise
+        self.refresh = True
+        self.wake.set()
 
     def change(self, data):
         with self.lock:
@@ -1044,6 +1180,8 @@ class Workspace:
                 raise ValueError('Wait for deletion to finish.')
             if (self.account_changed or self.closing) and op != 'stop':
                 raise ValueError('Reconnect your Codex account first.')
+            if op in ("queue_selected", "start_selected"):
+                return self._selected_tasks(data)
             if op == 'add':
                 job = self.prepare_job(data)
                 profile, folder = job['profile'], job['folder']
@@ -1222,9 +1360,13 @@ class Workspace:
                 job = next((j for j in self.jobs if j['id'] == data['id']), None)
                 if not job:
                     raise ValueError('Task no longer exists.')
+                if job.get("boardTask"):
+                    roadmap.guard(self, job, data)
                 if op == "queue_project":
                     self.assign_queue_project(job, data)
                     return
+                if op == "leave_shared":
+                    return shared_chat.leave(self, job, data.get("expected"))
                 if op == "owner_hold":
                     value = data.get("value")
                     if (type(value) is not bool or job['profile'] != self.settings['profile']
@@ -1262,7 +1404,7 @@ class Workspace:
                 elif op == 'pause':
                     if run := self.run_for(job):
                         run.cancel()
-                    elif job['state'] in PENDING:
+                    elif job['state'] in (*PENDING, "Staged"):
                         job['waitingSeconds'] = task_stats.durations(job)[1]
                         job.pop('queuedAt', None)
                         job.update(state='Paused', once=False)
@@ -1283,6 +1425,9 @@ class Workspace:
                                                 data.get("checkpoint", job.get("checkpoint", False)))
                     previous = task_payment(job)
                     payment = data.get('payment', previous)
+                    if job.get("sharedChat"):
+                        shared_chat.check_edit(job, dict(checks, payment=payment, selectedModel=data["model"],
+                                                         effort=data["effort"], speed=data.get("speed", "")))
                     if payment != previous:
                         self.validate_task_payment(payment, current)
                     if 'api_only' not in (payment, current):
@@ -1309,6 +1454,9 @@ class Workspace:
                         self.wake.set()
                     return
                 elif op == 'remove':
+                    if any(j.get("sharedChat", {}).get("after") == job["id"] and j["state"] != "Done"
+                           for j in self.jobs):
+                        raise ValueError("Leave the shared chat on the next task before removing this one.")
                     if any(job['id'] in j.get('dependsOn', []) + j.get('nextSettings', {}).get('dependsOn', [])
                            and j["state"] != "Done" for j in self.jobs):
                         raise ValueError('Remove this prerequisite from dependent tasks first.')
@@ -1321,42 +1469,7 @@ class Workspace:
                         job['unattended'] = False
                     self.refresh = True
                 elif op in ('run','fix') and job['state'] != 'Done':
-                    if job.get("limitComplete"):
-                        raise ValueError("This task finished. Review the result in Task limits.")
-                    if reason := task_limits.reached(job):
-                        raise ValueError(reason + ". Review Task limits before continuing.")
-                    if job.get("nextSettings"):
-                        raise ValueError("Review pending task settings before resuming.")
-                    if op == 'fix' or job.get('webFailed'):
-                        if op != 'fix' or not job.get('webFailed') or not job.get('webCheck'):
-                            raise ValueError('Use Fix and retest to review a failed browser check.')
-                        if job.get('fixes',0) >= job.get('maxFixes', run_checks.MAX_FIXES):
-                            raise ValueError('Three repair attempts used. Review the project before creating another task.'
-                                             if job.get('maxFixes', 3) == 3 else 'Task repair limit reached.')
-                        if data.get('report') != job.get('webReport') or job['state'] not in ('Review', 'Paused'):
-                            raise ValueError('The report changed. Review the task again.')
-                    if self.settings['profile'] != job['profile']:
-                        raise ValueError('Choose the matching profile under Account → Profile.')
-                    if not self.settings['enabled']:
-                        raise ValueError('Enable the queue first.')
-                    if hold := self.chat_hold(job):
-                        self.scan.set()
-                        raise ValueError(hold + ' Refresh the project list and try again.')
-                    if self.checklist_changed(job):
-                        raise ValueError('Checklist changed. Remove this task and queue the updated list.')
-                    if job.get('manualTurn'):
-                        # That exact turn can finish after the user queues it. Recheck its ID
-                        # and the folder against the server immediately before resuming.
-                        job.update(lastTurn=job['manualTurn'], updated=None)
-                    elif op == 'fix':
-                        job.update(fixPending=True, webFailed=False, sent=False)
-                    elif job['state'] == 'Review':
-                        job.update(lastTurn=None, updated=None)
-                    job.pop('waitForRelease', None)
-                    job.pop("recovered", None)
-                    job.pop("limitReason", None)
-                    job.setdefault("queuedAt", time.time())
-                    job.update(state='Queued', once=True, after=0, stalls=0)
+                    self._request_run(job, data)
                     self.refresh = True
                 else:
                     raise ValueError('Action no longer available.')
@@ -1368,6 +1481,8 @@ class Workspace:
             self.wake.set()
 
     def close_previews(self):
+        if getattr(self, "side_request", None):
+            self.side_request.cancel()
         for preview in list(getattr(self, "previews", ())):
             preview.close()
         if hasattr(self, "previews"):
@@ -1377,12 +1492,14 @@ class Workspace:
         """Close local processes without changing the user's saved dispatch preference."""
         with self.lock:
             self.closing = True
+            self.held_followups.clear()
             self.close_previews()
             self.sync.lock()
             self.credit_link.close()
             self.chat.reset()
             self.clear_api()
             workers = [getattr(r, "worker", None) for r in self.runs]
+            workers.append(getattr(self.side_request, "worker", None))
             for run in self.runs:
                 run.cancel()
             client = self.monitor_client
@@ -1401,6 +1518,9 @@ class Workspace:
         with self.lock:
             self.catalog.pop(profile, None)
             self.catalog_revision += 1
+            for key in list(self.held_followups):
+                if key[0] == profile:
+                    self.held_followups.pop(key)
             if profile != self.settings['profile']:
                 return
             self.account_changed = True
@@ -1474,6 +1594,13 @@ class Workspace:
                         if self.settings['profile'] == profile:
                             self.threads = [t for t in catalog['threads'] if not t.get('archived') and t['cwd']]
                             self.thread_error = catalog['warning']
+                            # Restored goals and shared chats can be held until project discovery.
+                            if (self.settings["enabled"] and not catalog.get("loading") and not catalog["warning"]
+                                    and any(j["profile"] == profile and j["state"] in PENDING
+                                            and (j.get("boardTask") or j.get("sharedChat"))
+                                            and (j["auto"] or j.get("once")) for j in self.jobs)):
+                                self.refresh = True
+                                self.wake.set()
                             if ((requested or library(self.settings, profile).get('liveLocal', True))
                                     and open_chat == (self.chat.ident, self.chat.last)):
                                 self.chat.follow_local(catalog)
@@ -1586,6 +1713,8 @@ class Workspace:
             self.poll_active()
             return
         report = self.api.snapshot(self.settings['budget'])
+        ready = []
+        by_id = {j["id"]: j for j in self.jobs}
         for job in ordered(self.jobs, self.settings):
             if job['profile'] != profile or job['state'] not in PENDING:
                 continue
@@ -1598,7 +1727,7 @@ class Workspace:
                 continue
             if status in ('reserved', 'empty'):
                 job.update(after=0, stalls=0)
-            route = self.route(job, report)
+            route = self.route(job, report, by_id)
             if not route.source:
                 job.update(state='Waiting', readySource='')
                 if job['after'] > time.time():
@@ -1608,11 +1737,14 @@ class Workspace:
                 continue
             if job['state'] != 'Ready' or job.get('readySource') != route.source:
                 job.update(state='Ready', readySource=route.source)
-                self.record(job, 'Ready', route.reason, True)
+                self._add_event(job, 'Ready', route.reason, True)
+                ready.append(job['title'])
             if (len(self.runs) >= self.settings["maxRunning"]
                     or queue_policy.waiting(self, job, route, report, time.time())):
                 continue
             source = route.source
+            before, events = job.copy(), list(self.events)
+            notices = list(self.settings.get("notifications", ()))
             job.update(state='Running', once=False, runs=job['runs'] + 1, source=source)
             task_stats.start(job, self.limits)
             action = 'Resuming' if job['thread'] else 'Starting'
@@ -1623,10 +1755,19 @@ class Workspace:
                     description += ' · ' + job['effort']
                 if job.get('speed'):
                     description += ' · ' + SPEED_NAMES.get(job['speed'], 'Unavailable speed')
-            self.record(job, action, description + ' · ' + job['folder'], source == 'api')
+            try:
+                self.record(job, action, description + ' · ' + job['folder'], source == 'api')
+            except OSError:
+                job.clear()
+                job.update(before)
+                self.events = events
+                self.settings["notifications"] = notices
+                raise
             self.start_run(Run(self, job, source))
         self.poll_active()
         self.save()
+        if ready and self.settings['notify']:
+            daemon(self.notifier, "Ready", ready[0] if len(ready) == 1 else f"{len(ready)} tasks ready")
 
     def poll_active(self):
         for run in self.runs:
@@ -1638,6 +1779,8 @@ class Workspace:
 
 class Run:
     def __init__(self, workspace, job, source='codex'):
+        from live_control import TurnActivity
+        self.activity = TurnActivity()
         self.ws, self.job, self.lock = workspace, job, workspace.lock
         self.source = source
         self.trigger = allowance(workspace.limits, workspace.settings['reserve'])
@@ -1653,6 +1796,7 @@ class Run:
         self.controls = {}
         self.turn = None
         self.chat_rows = []
+        self.chat_times = []
         self.completed_items = set()
         self.window_meter = task_limits.WindowMeter(workspace.limits)
         self.usage_mark = None
@@ -1661,6 +1805,11 @@ class Run:
         self.live = ""
         self.worker = None
         self.usage_day = ""
+
+    def append_queue_message(self, role, text):
+        self.chat_times.extend([None] * (len(self.chat_rows) - len(self.chat_times)))
+        self.chat_rows.append((role, text))
+        self.chat_times.append(time.time())
 
     def enforce_limits(self):
         """Trip the task stop before any reserve, retry or paid fallback can run."""
@@ -1717,6 +1866,9 @@ class Run:
             row = queue_policy.ledger(self.ws.settings)
             row["codexTokens"] = row.get("codexTokens", 0) + n
         self.enforce_limits()
+        if self.job.get("boardTask"):
+            import roadmap
+            roadmap.enforce(self.ws, self.job)
         queue_policy.enforce(self.ws)
         self.ws.save()
 
@@ -1755,7 +1907,7 @@ class Run:
         if self.cancelled or self not in self.ws.runs:
             raise ValueError('Task stopped.')
 
-    def approve(self, label, detail, *, payment=False, command=None):
+    def approve(self, label, detail, *, payment=False, command=None, blocks_reader=False):
         key = uuid4().hex
         with self.lock:
             self.check()
@@ -1774,7 +1926,7 @@ class Run:
             item = {'owner': self, 'public': {'id': key, 'jobId': job.get('id', ''), 'title': label, 'detail': detail, 'job': job['title'],
                                'deadline': now + timeout if timeout else 0},
                     'expires': time.monotonic() + timeout if timeout else 0,
-                    'allow': False, 'ready': threading.Event()}
+                    'allow': False, 'ready': threading.Event(), 'blocksReader': blocks_reader}
             if payment:
                 item['public']['payment'] = True
                 if job.get('direct') and job.get('payment') == 'api_only':
@@ -1782,16 +1934,12 @@ class Run:
             elif command and policy["mode"] == "reviewed":
                 item["public"].update(canSaveCommand=True, identity=command["digest"][:10], cwd=command["cwd"])
             ws.approvals[key] = item
-            ws.record(job, 'Approval needed', label, True)
-            if not job.get('direct'):
-                job["waitingSince"] = now
+            ws.record(job, 'Approval needed', label, True, request=key)
+            self.activity.question_wait(self)
         answered = item['ready'].wait(timeout or None)
         with self.lock:
             ws.approvals.pop(key, None)
-            if not job.get('direct'):
-                start = job.pop("waitingSince", now)
-                job["approvalSeconds"] = job.get("approvalSeconds", 0) + max(0, time.time() - start)
-                job["heartbeat"] = time.time()
+            self.activity.question_wait(self)
             cancelled = self.cancelled or self.hold or item.get("cancelled") or self not in ws.runs
             accepted = bool(answered and item["allow"] and not cancelled)
             rule = None
@@ -1913,6 +2061,9 @@ class Run:
 
     def request(self, msg):
         method, params = msg['method'], msg.get('params', {})
+        if method == 'item/tool/requestUserInput':
+            from live_control import ask
+            return ask(self, msg)
         if method in ('item/commandExecution/requestApproval', 'item/fileChange/requestApproval'):
             label = 'Command outside sandbox' if 'commandExecution' in method else 'File changes outside workspace'
             detail = json.dumps(params, indent=2, ensure_ascii=False)
@@ -1921,7 +2072,8 @@ class Run:
                 detail = (params["command"] + "\n\nWorking folder\n" + params["cwd"] +
                           ("\n\nReason\n" + str(params["reason"]) if params.get("reason") else "") +
                           "\n\nFull request\n" + detail)
-            allowed = self.job.get("chatMode") not in READ_ONLY and self.approve(label, detail, command=identity)
+            allowed = self.job.get("chatMode") not in READ_ONLY and self.approve(
+                label, detail, command=identity, blocks_reader=True)
             result = {'decision': 'accept' if allowed else 'decline'}
         elif method == 'item/permissions/requestApproval':
             result = {'permissions': {}}
@@ -1977,7 +2129,10 @@ class Run:
         job = self.job
         if self.ws.checklist_changed(job):
             raise ValueError('Checklist changed. Review the updated list.')
-        self.index, step = next((i, s) for i, s in enumerate(job['approved']) if s['status'] != 'completed')
+        pending = next(((i,s) for i,s in enumerate(job['approved']) if s['status'] != 'completed'), None)
+        if pending is None:
+            raise ValueError("This checklist is complete. Review the saved follow-up before starting again.")
+        self.index, step = pending
         self.marker = 'CHECKLIST_DONE_' + uuid4().hex
         self.reply = ''
         return (job['prompt'] + '\n\nContinuous development. Work only on the current checklist item '
@@ -2017,6 +2172,10 @@ class Run:
                 self.request(msg)
                 continue
             method, p = msg['method'], msg.get('params', {})
+            if method == 'local/steerReply':
+                with self.lock:
+                    self.activity.receive(self, p)
+                continue
             if method == 'account/rateLimits/updated':
                 with self.lock:
                     if observed := task_limits.event_limits(p):
@@ -2028,8 +2187,11 @@ class Run:
                 continue
             with self.lock:
                 same_turn = p.get('turnId') == self.turn
+                if method == 'serverRequest/resolved' and (same_turn or not p.get('turnId')):
+                    self.activity.resolve(self, p.get('requestId'))
                 if same_turn:
                     task_stats.action(self.job)
+                    self.activity.observe(method, p, self.job.get('testCommand'))
                 if method == 'thread/tokenUsage/updated' and same_turn:
                     usage = p.get('tokenUsage', {})
                     if self.meter:
@@ -2047,10 +2209,7 @@ class Run:
                 if same_turn and method in ('item/started','item/completed'):
                     task_control.observe(self.job, item, method == 'item/completed')
                 if method == 'turn/plan/updated' and p.get('turnId') == self.turn and not self.job.get('direct'):
-                    self.job['plan'] = [{'step': inventory.clean_text(s.get('step'), 500),
-                                         'status': s['status']} for s in p.get('plan', [])[:200]
-                                        if s.get('step') and s.get('status') in
-                                        ('completed', 'pending', 'inProgress')]
+                    self.job['plan'] = self.activity.plan
                     self.job['modified'] = time.time()
                     self.ws.save()
                 if p.get('turnId') and not same_turn:
@@ -2058,19 +2217,23 @@ class Run:
                 if method == 'item/agentMessage/delta':
                     self.live = (self.live + p.get('delta', ''))[-20000:]
                 if method == 'item/completed' and item.get('type') == 'agentMessage':
-                    if (self.job.get('continuous') and p.get('turnId') == self.turn
-                            and item.get('phase') in (None, 'final_answer')):
-                        self.reply = item.get('text') or ''
-                    text = item.get('text') or ''
-                    if self.job.get('continuous') and text.rstrip().endswith(self.marker):
-                        text = text.rstrip().removesuffix(self.marker).rstrip()
                     ident = item.get('id')
                     if ident and ident in self.completed_items:
                         continue
                     if ident:
                         self.completed_items.add(ident)
+                    if (self.job.get('continuous') and p.get('turnId') == self.turn
+                            and item.get('phase') in (None, 'final_answer')):
+                        self.reply = item.get('text') or ''
+                    text = item.get('text') or ''
+                    if self.job.get('boardTask') and same_turn and item.get('phase') in (None, 'final_answer'):
+                        # Keep the true final line for the board's completion check.
+                        self.job['boardReply'] = (text if len(text) <= 12000 else
+                            text[:7900] + '\n[Excerpt · see full reply in Chat]\n' + text[-4000:])
+                    if self.job.get('continuous') and text.rstrip().endswith(self.marker):
+                        text = text.rstrip().removesuffix(self.marker).rstrip()
                     if text and not self.job.get("direct"):
-                        self.chat_rows.append(("Codex", text))
+                        self.append_queue_message("Codex", text)
                     self.ws.record(self.job, 'Codex', text)
                     self.live = ''
                 if method == 'item/started' and item.get('type') == 'webSearch' and self.job.get('direct'):
@@ -2120,11 +2283,16 @@ class Run:
                 if ws.owner:
                     recovery.snapshot(ws, "Before run " + str(job["runs"]))
                 self.site.prepare()
-                thread = self.client.start(job, job['pc'])
+                with self.lock:
+                    self.check()
+                    opening = shared_chat.start_params(ws, job) if job.get("sharedChat") else job
+                thread = self.client.start(opening, job['pc'])
                 with self.lock:
                     self.check()
                     job.pop('manualTurn', None)
-                    if not job.get('thread') and job.get("queueProject"):
+                    if job.get("sharedChat"):
+                        shared_chat.bind(ws, job, thread)
+                    elif not job.get('thread') and job.get("queueProject"):
                         job['thread'] = thread
                         inventory.link_queue_chat(ws.settings, job)
                         ws.save()
@@ -2147,6 +2315,14 @@ class Run:
                     job['lastSource'] = self.source
                     extra = task_control.guidance(job)
                     prompt = self.checklist_prompt() if job.get('continuous') else job['prompt']
+                    if job.get("followUpOnly") and not job.get("continuous"):
+                        if not (job.get("instructions") or job["sent"]):
+                            raise ValueError("The follow-up is empty. Review the next instructions in Task settings.")
+                        prompt = ("The previous task is complete. Work only on the follow-up in this conversation. "
+                                  "Do not repeat the original request or redo completed steps.")
+                    if job.get('boardTask'):
+                        import roadmap
+                        prompt = roadmap.prompt(ws, job)
                     if extra:
                         prompt = extra.strip() + '\n\n' + prompt
                     if job.get('testRepairPending'):
@@ -2175,7 +2351,7 @@ class Run:
                 with self.lock:
                     self.turn = result['turn']['id']
                     job.update(lastTurn=self.turn, updated=None, plan=[])
-                    self.chat_rows = [("You · Paid API" if self.source == "api" else "You", prompt)]
+                    self.append_queue_message("You · Paid API" if self.source == "api" else "You", prompt)
                     ws.catalog_revision += 1
                     ws.scan.set()
                     job.pop('instructions', None)
@@ -2194,6 +2370,7 @@ class Run:
             if self.client:
                 self.client.close()
             with self.lock:
+                self.activity.close(self)
                 if busy:
                     # A completed turn can still be held by the original client. No
                     # prompt was submitted. A retry always requires a new manual click.
@@ -2231,11 +2408,14 @@ class Run:
                 if reason:
                     pause = task_limits.pause(job, reason, completed=state == "Done")
                     state, message = "Paused", pause + (" " + message if message != reason else "")
+                if job.get('boardTask'):
+                    import roadmap
+                    state, message = roadmap.finish(ws, job, state, message)
+                ws.chat.finish_queue(self)
                 task_stats.stop(job, state, message)
                 job['state'] = state
                 if job.get("unattended") or job.get("reportEnabled"):
                     job["lastReport"] = task_stats.report(job, ws.events)[:40000]
-                ws.chat.finish_queue(self)
                 queue_policy.finish(self)
                 ws.end_run(self)
                 queue_policy.enforce(ws)
@@ -2262,6 +2442,9 @@ class DirectRun(Run):
         route = self.ws.route(self.job)
         if not route.source:
             raise ValueError(route.reason)
+        if ((self.job.get('afterReply') or self.job.get('compact')) and
+                (route.source != 'codex' or allowance(self.ws.limits, self.ws.settings['reserve']) != 'available')):
+            raise ValueError('The included allowance is at or below reserve. Review before retrying.')
         return route.source
 
     def _check_approval(self, policy):
@@ -2327,6 +2510,7 @@ class DirectRun(Run):
     def execute(self):
         ws, job = self.ws, self.job
         result, note = 'Review', 'Check the conversation before trying again.'
+        compacting = bool(job.get("compact"))
         requested = False
         try:
             with self.desktop_server() as address:
@@ -2366,20 +2550,25 @@ class DirectRun(Run):
                         raise ValueError('The conversation changed. Reload the chat.')
                     job['thread'] = thread
                     ws.chat.thread = thread
-                    ws.chat.note = 'Sending…'
+                    ws.chat.note = 'Compacting conversation…' if compacting else 'Sending…'
                     self.starting_payment()
                     requested = True
-                start = self.client.call('turn/start', turn_params(job, thread, visible_prompt(job), self.source))
+                if compacting:
+                    turn = self.client.compact(thread)
+                else:
+                    start = self.client.call('turn/start', turn_params(job, thread, visible_prompt(job), self.source))
+                    turn = start['turn']['id']
                 with self.lock:
-                    self.turn = start['turn']['id']
+                    self.turn = turn
                     self.check()
                     job['sent'] = True
                     ws.chat.pending = ''
                     ws.chat.last, ws.chat.updated = self.turn, None
                     ws.chat.tail_rows = None
                     ws.chat.tail_size = 0
-                    ws.chat.messages.append(('You · Paid API' if self.source == 'api' else 'You', visible_prompt(job)))
-                    ws.chat.note = 'Working…'
+                    if not compacting:
+                        ws.chat.append_message('You · Paid API' if self.source == 'api' else 'You', visible_prompt(job))
+                        ws.chat.note = 'Working…'
                 result, note = self.finish_turn()
         except ChatInUse:
             note = 'Close the finished chat in the other Codex window and try again.'
@@ -2390,6 +2579,7 @@ class DirectRun(Run):
             if self.client:
                 self.client.close()
             with self.lock:
+                self.activity.close(self)
                 if self.cancelled:
                     note = 'Reply stopped. Check any changes before continuing.'
                 if ws.chat.ident == job['id']:
@@ -2398,23 +2588,30 @@ class DirectRun(Run):
                         # The server may have accepted a turn before the connection dropped.
                         ws.chat.thread = job['thread']
                         ws.chat.failed = True
-                        note = 'Message status unknown. Reload the conversation before resending.'
-                    elif not requested:
+                        note = ('Compaction status unknown. Reload before retrying.' if compacting else
+                                'Message status unknown. Reload the conversation before resending.')
+                    elif not requested and not compacting:
                         ws.chat.unsent = job['prompt']
                         note = 'Not sent · ' + note
                     if ws.live:
-                        ws.chat.messages.append(('Codex · partial', ws.live))
+                        ws.chat.append_message('Codex · partial', ws.live)
                     ws.chat.note = '' if result == 'Done' else re.sub(r'sk-[A-Za-z0-9_-]+', '[hidden]', note)[:700]
                     ws.chat.busy = False
                     if job["sent"]:
                         ws.chat.ready = True
-                    if result == 'Done':
+                    if result == 'Done' and compacting:
+                        ws.chat.note = ('Context compacted.' if self.activity.compacted
+                                        else 'Turn ended without a confirmed compaction event.')
+                    elif result == 'Done':
                         if (self.remember_payment and job['payment'] == 'api_only' and not self.cancelled
                                 and ws.chat.thread == job['thread'] and self._policy() == policy):
                             ws.chat.paid_approval = (job['thread'], policy)
                         ws.sync.completed(job['id'])
                 ws.end_run(self)
                 if not ws.closing and not ws.account_changed:
+                    if self.activity.after:
+                        from live_control import finish_deferred
+                        finish_deferred(self, result)
                     if self.source == 'api' and requested:
                         ws.refresh_paid_usage()
                     ws.scan.set()

@@ -13,6 +13,8 @@ import zipfile
 import locations
 import task_limits
 import queue_policy
+import roadmap
+import shared_chat
 from locations import atomic_json
 
 MAX_BYTES = 96*1024*1024
@@ -34,8 +36,9 @@ def identity(queue):
             "state", "runs", "projectId", "queueProject", "payment", "selectedModel", "effort", "speed", "checkpoint", "webCheck",
             "dependsOn", "continuous", "approved", "taskPriority", *task_limits.FIELDS, "approvalPolicy",
             "codexTokens", "codexDrops", "spentMicros", "unpricedTurns", "limitReason", "limitComplete",
-            "missingAllowance", "missingTokens",
-            "ownerHold", "unattended", "testCommand", "nextSettings", "instructions", "milestone")
+            "missingAllowance", "missingTokens", "boardTask", "boardStage", "boardRole", "boardGate",
+            "boardConfirmed", "boardPending", "boardDelegation", "boardEvidence", "boardReply", "chatMode",
+            "ownerHold", "unattended", "testCommand", "nextSettings", "instructions", "milestone", "sharedChat")
     return dict(tasks=[{key: j.get(key) for key in keys} for j in queue["jobs"]],
                 policies={key: queue["settings"].get(key) for key in
                           ("reserve", "apiModel", "budget", "releasePlans", "permissionPolicy", *queue_policy.DEFAULTS, "queueUsage")},
@@ -43,7 +46,16 @@ def identity(queue):
                 added=queue["settings"].get("addedProjects",{}),
                 assigned=queue["settings"].get("threadProjects",{}),
                 linkedChats=queue["settings"].get("linkedChatProjects",{}),
+                roadmaps=queue["settings"].get("roadmaps",{}),
                 checklists=queue["settings"].get("checklists",{}))
+
+
+def save_queue(file, state):
+    """Never replace the last readable queue with a file that exceeds the reader's limit."""
+    try:
+        atomic_json(file, state, max_bytes=MAX_BYTES)
+    except OverflowError:
+        raise OSError("The local queue is full. Remove older tasks or choose fewer items.") from None
 
 
 def read_queue(raw):
@@ -55,6 +67,8 @@ def read_queue(raw):
             raise ValueError
         identity(state)
         queue_policy.validate(state["settings"])
+        roadmap.validate(state["settings"], state["jobs"])
+        shared_chat.validate(state["jobs"])
         if len(set(j["id"] for j in state["jobs"])) != len(state["jobs"]):
             raise ValueError
         for j in state["jobs"]:
@@ -197,7 +211,8 @@ def prepare(ws,client,data,folders=(), *, automatic=False):
     from updates import unpack
     release,_=unpack(data)
     with ws.lock:
-        if (ws.active or ws.media or ws.deleting or ws.closing or ws.account_changed or ws.approvals
+        if (ws.active or ws.media or getattr(ws, "side_request", None) or ws.deleting
+                or ws.closing or ws.account_changed or ws.approvals
                 or (automatic and ws.maintenance)):
             raise ValueError("Wait for active work and any pending requests to finish first.")
         profile=ws.settings["profile"]
@@ -213,7 +228,8 @@ def prepare(ws,client,data,folders=(), *, automatic=False):
             info=project_history.summary(point)
             captured.append(dict(folder=Path(folder).name,count=len(info["files"]),skipped=info["skipped"]))
         with ws.lock:
-            if ws.active or ws.media or ws.deleting or ws.closing or ws.account_changed or ws.settings["profile"]!=profile:
+            if (ws.active or ws.media or getattr(ws, "side_request", None) or ws.deleting
+                    or ws.closing or ws.account_changed or ws.settings["profile"]!=profile):
                 raise ValueError("Active work or the account changed. Run the update check again.")
             point=snapshot(ws,"Before update to "+release)
             if identity(load_point(ws.file,point)[1])!=identity(dict(jobs=ws.jobs,settings=ws.settings)):
@@ -261,6 +277,7 @@ def verify_start(file, state):
 def recover(file, path):
     """Restore a reviewed offline copy. Jobs and grants stay held for the user."""
     _, state=load_point(file,path)
+    recent = {}
     if file.exists():
         if file.is_symlink():
             raise ValueError("The queue file is a link.")
@@ -276,6 +293,8 @@ def recover(file, path):
                 os.fsync(f.fileno())
         else:
             save_point(file,"Before restoring the queue",raw)
+            recent = {j["id"]: j for j in newest["jobs"]}
+            shared_chat.recover_history(state, recent)
             # Restoring yesterday's checklist must not restore today's spendable balance.
             current = newest["settings"]
             if "queueUsage" in current:
@@ -294,6 +313,12 @@ def recover(file, path):
     for prefs in s.get("chatLibrary",{}).values():
         prefs.pop("sync",None)
     for j in state["jobs"]:
+        if j.get("boardTask") or j.get("sharedChat"):
+            latest = recent.get(j["id"])
+            if latest and any(j.get(k) != latest.get(k) for k in ("boardTask", "profile", "folder")):
+                latest = None
+            task_limits.recover_usage(j, latest)
+            j.pop("boardMarker", None)
         if j["state"]!="Done":
             j.update(state="Paused" if j.get("ownerHold") else "Review",auto=False,once=False,
                      pc=False,recovered=True,unattended=False)
@@ -301,6 +326,6 @@ def recover(file, path):
                   "nextSettings","pendingRule","queuedAt"):
             j.pop(k,None)
         j.update(pc=False, auto=False, once=False, unattended=False, retryTests=False)
-    atomic_json(file,state)
+    save_queue(file, state)
     marker(file).unlink(missing_ok=True)
     return len(state["jobs"])

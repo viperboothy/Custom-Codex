@@ -7,12 +7,13 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import QModelIndex, QRect, Qt, Signal
-from PySide6.QtGui import QFont, QPen
-from PySide6.QtWidgets import QStyle
+from PySide6.QtGui import QFont, QKeySequence, QPen
+from PySide6.QtWidgets import QStyle, QStyleOptionViewItem
 
 from appearance import paint
 from locations import atomic_json
 from project_table import Delegate, Records, Table, queue_cells
+from task_stats import shared_label
 from ui_parts import AMBER, BLUE, MINT, MUTED, TEXT, view_label
 
 
@@ -24,7 +25,7 @@ def project_groups(jobs):
     """Resolve dashboard identities before filtering, including same-name projects."""
     identities = {}
     for job in jobs:
-        project = job.get("linkedProject") or job.get("queueProject") or ""
+        project = job.get("queueOwner") or job.get("linkedProject") or job.get("queueProject") or ""
         if project:
             title = job.get("projectName") or "Project unavailable"
             context = job.get("projectProfile") or project.partition("/")[0]
@@ -74,6 +75,9 @@ class QueueRecords(Records):
     def __init__(self, parent, projects=False):
         super().__init__(parent, projects)
         self.order, self.headings, self.positions = [], {}, {}
+        self.selecting = False
+        self.checked = set()
+        self.eligible = set()
 
     def load(self, jobs, grouped, folded, upcoming):
         self.beginResetModel()
@@ -97,6 +101,8 @@ class QueueRecords(Records):
         else:
             self.order = list(range(len(jobs)))
         self.positions = {jobs[i]["id"]: n for n, i in enumerate(self.order) if i is not None}
+        self.eligible = {j["id"] for j in jobs if j["id"] in self.positions and not j.get("selectionHold")}
+        self.checked.intersection_update(self.eligible)
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
@@ -109,10 +115,26 @@ class QueueRecords(Records):
         h = self.headings.get(index.row())
         if not h:
             value = super().data(index, role)
+            if self.selecting and index.isValid():
+                job = self.record_at(index.row())
+                if role == Qt.ItemDataRole.ToolTipRole:
+                    selection = job.get("selectionHold") or "Click or press Space to select this task."
+                    return selection + "\n" + value if value else selection
+                if index.column() == 0:
+                    checked = job["id"] in self.checked
+                    if role == Qt.ItemDataRole.CheckStateRole and job["id"] in self.eligible:
+                        return Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+                    if role == Qt.ItemDataRole.AccessibleTextRole:
+                        state = job.get("selectionHold") or ("Selected" if checked else "Not selected")
+                        return state + " · " + value
+                    if role == Qt.ItemDataRole.UserRole and job.get("selectionHold"):
+                        return value[0], job["selectionHold"], MUTED
             if self.headings and value and role == Qt.ItemDataRole.UserRole and index.column() == 0:
                 job = self.record_at(index.row())
                 chat = job.get("chatName")
                 detail = view_label(job["profile"])
+                if label := shared_label(job):
+                    detail = label + "  ·  " + detail
                 if chat and chat.casefold() != job["title"].casefold():
                     detail += "  ·  Chat: " + " ".join(chat.splitlines())
                 elif job.get("linkedChat"):
@@ -126,14 +148,31 @@ class QueueRecords(Records):
             title = " · ".join([h.name, *h.details(), "Collapsed" if h.collapsed else "Expanded"])
             if role != Qt.ItemDataRole.DisplayRole:
                 return title + "\nClick or press Space to " + ("expand" if h.collapsed else "collapse") + (
-                    ". Priority applies across all projects, even when collapsed.")
+                    ". Ctrl+Enter to " + ("select this block." if self.selecting else
+                                         "review starting the whole block, including filtered tasks."))
             return title
+
+    def block_action(self, key):
+        if not self.selecting:
+            return "Start block…"
+        ids = {j["id"] for j in self.rows if j["groupKey"] == key and not j.get("selectionHold")}
+        return "Clear block" if ids and ids <= self.checked else "Select block"
+
+
+def block_button(rect):
+    return QRect(rect.right() - 125, rect.center().y() - 14, 116, 29)
 
 
 class BlockDelegate(Delegate):
     def paint(self, painter, option, index):
         h = index.model().headings.get(index.row())
         if not h:
+            if index.model().selecting:
+                option = QStyleOptionViewItem(option)
+                if index.model().record_at(index.row())["id"] in index.model().checked:
+                    option.state |= QStyle.StateFlag.State_Selected
+                else:
+                    option.state &= ~QStyle.StateFlag.State_Selected
             return super().paint(painter, option, index)
         rect = option.rect
         painter.save()
@@ -156,7 +195,13 @@ class BlockDelegate(Delegate):
         font.setWeight(QFont.Weight.DemiBold)
         painter.setFont(font)
         align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        end = rect.right() - 14
+        action = block_button(rect)
+        painter.setPen(paint("#416864"))
+        painter.setBrush(paint("#1b3337"))
+        painter.drawRoundedRect(action, 6, 6)
+        painter.setPen(paint(MINT))
+        painter.drawText(action, Qt.AlignmentFlag.AlignCenter, index.model().block_action(h.key))
+        end = action.left() - 16
         for text in reversed(h.details()):
             width = painter.fontMetrics().horizontalAdvance(text)
             if end - width < x + 110:
@@ -182,11 +227,14 @@ class BlockDelegate(Delegate):
 
 class QueueTable(Table):
     view_changed = Signal()
+    start_block = Signal(object)
 
     def __init__(self, account_file):
         super().__init__(False, model=QueueRecords, delegate=BlockDelegate)
         self.grouped, self.folded = True, set()
         self.upcoming = ""
+        self.anchor = None
+        self._range = self._block_click = False
         account = Path(account_file)
         folder = account.parent.parent if account.parent.name == "accounts" else account.parent
         self.preferences = folder / "queue-views" / (view_key(account.name) + ".json")
@@ -197,6 +245,60 @@ class QueueTable(Table):
                 self.folded = {key for key in raw["folded"] if isinstance(key, str) and len(key) == 64}
         except (OSError, ValueError):
             pass
+
+    @property
+    def checked(self):
+        return self.records.checked
+
+    def set_selecting(self, active):
+        if self.records.selecting == active:
+            return
+        self.records.selecting = active
+        self.checked.clear()
+        self.anchor = None
+        self.selection_updated()
+
+    def selection_updated(self):
+        self.viewport().update()
+        self.chosen.emit(self.current())
+
+    def mark_all(self, active=True):
+        self.set_selecting(True)
+        self.anchor = None
+        self.checked.clear()
+        if active:
+            self.checked.update(self.records.eligible)
+        self.selection_updated()
+
+    def mark(self, job, extend=False):
+        ident = job["id"]
+        if ident not in self.records.eligible:
+            return
+        positions = self.records.positions
+        if extend and self.anchor in positions:
+            first, last = sorted((positions[self.anchor], positions[ident]))
+            self.checked.update(i for i in self.records.eligible if first <= positions[i] <= last)
+        else:
+            self.checked.symmetric_difference_update({ident})
+            self.anchor = ident
+        self.selection_updated()
+
+    def activate_block(self, heading):
+        if not self.records.selecting:
+            self.start_block.emit(heading)
+            return
+        if heading.collapsed:
+            self.folded.discard(heading.key)
+            self.update_rows(self.records.rows, header=heading.key)
+            self.save_view()
+        ids = {j["id"] for j in self.records.rows if j["groupKey"] == heading.key
+               and j["id"] in self.records.eligible}
+        if ids <= self.checked:
+            self.checked.difference_update(ids)
+        else:
+            self.checked.update(ids)
+        self.anchor = None
+        self.selection_updated()
 
     def save_view(self):
         try:
@@ -228,15 +330,51 @@ class QueueTable(Table):
         bar.setValue(bar.value() + self.rowViewportPosition(self.currentIndex().row()) - top)
         self.save_view()
 
+    def mousePressEvent(self, event):
+        index = self.indexAt(event.position().toPoint())
+        self._range = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        self._block_click = bool(index.row() in self.records.headings and
+                                 block_button(self.visualRect(index)).contains(event.position().toPoint()))
+        if (event.button() == Qt.MouseButton.LeftButton and self.records.record_at(index.row())
+                and not self.records.selecting and
+                (self._range or event.modifiers() & Qt.KeyboardModifier.ControlModifier)):
+            self.set_selecting(True)
+            current = self.current()
+            if current and self.currentIndex().row() != index.row():
+                self.mark(current)
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        try:
+            super().mouseReleaseEvent(event)
+        finally:
+            self._range = self._block_click = False
+
     def hit(self, index):
-        if index.row() in self.records.headings:
-            self.toggle(index.row())
+        if h := self.records.headings.get(index.row()):
+            if self._block_click:
+                self.activate_block(h)
+            else:
+                self.toggle(index.row())
+        elif self.records.selecting:
+            if job := self.records.record_at(index.row()):
+                self.mark(job, self._range)
         else:
             super().hit(index)
 
     def keyPressEvent(self, event):
         row = self.currentIndex().row()
         h = self.records.headings.get(row)
+        if event.matches(QKeySequence.StandardKey.SelectAll):
+            self.mark_all()
+            return
+        if self.records.selecting and event.key() == Qt.Key.Key_Escape:
+            self.set_selecting(False)
+            return
+        if (h and event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return)
+                and event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            self.activate_block(h)
+            return
         if h and event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
             if h.collapsed == (event.key() == Qt.Key.Key_Right):
                 self.toggle(row)
@@ -247,6 +385,7 @@ class QueueTable(Table):
         job = next((j for j in self.records.rows if j["id"] == ident), None)
         if not job:
             return False
+        self.set_selecting(False)
         if self.grouped and job["groupKey"] in self.folded:
             self.folded.remove(job["groupKey"])
             self.update_rows(self.records.rows, prefer=ident)
@@ -266,6 +405,8 @@ class QueueTable(Table):
         try:
             self.clearSpans()
             self.records.load(rows, self.grouped, self.folded, self.upcoming)
+            if self.anchor not in self.records.eligible:
+                self.anchor = None
             heads = self.records.headings
             self.verticalHeader().setDefaultSectionSize(54 if self.grouped else 67)
             for n in previous - heads.keys():

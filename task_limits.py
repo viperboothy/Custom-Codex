@@ -27,6 +27,27 @@ def values(data):
     return result
 
 
+def recover_usage(job, recent):
+    """Do not replenish an allocated allowance when recovering earlier queue state."""
+    if recent:
+        for field in ("limitTokens", "limitPercent"):
+            if recent.get(field) and (not job.get(field) or recent[field] < job[field]):
+                job[field] = recent[field]
+        if recent.get("codexTokens", 0) > job.get("codexTokens", 0):
+            job["codexTokens"] = recent["codexTokens"]
+        for key, drop in recent.get("codexDrops", {}).items():
+            values = job.setdefault("codexDrops", {})
+            values[key] = max(drop, values.get(key, 0))
+        for field in ("missingTokens", "missingAllowance"):
+            if recent.get(field):
+                job[field] = True
+    if any(row and row["state"] == "Running" and row.get("sent") for row in (job, recent)):
+        if job.get("limitTokens"):
+            job["missingTokens"] = True
+        if job.get("limitPercent"):
+            job["missingAllowance"] = True
+
+
 def points(job):
     # Multiple windows can fall for the very same request. Count the larger
     # cumulative drop in any one window, never sum weekly and session usage.

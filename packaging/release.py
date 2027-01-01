@@ -14,17 +14,20 @@ from dependencies import TARGETS, HERE, CODEX
 from stage import APP_FILES, EXTRAS, ROOT, resources, app_folder, input_file
 from notices import SOURCES
 
-VERSION = "3.0.6"
+VERSION = "4.0.0"
 # The credit reader has its own version. Its code and permissions are unchanged in this release.
 READER_VERSION = "3.0.5"
 PREFIX = f"Custom-Codex-{VERSION}-"
 OUTPUT = ROOT / "dist"
 PREVIEWS = ["speed.png", "linked-chat.png", "dashboard.png", "dashboard-light.png", "welcome.png", "chat.png", "queue.png", "blocks.png", "new-task.png", "needs-me.png", "schedule.png", "settings.png", "account.png", "monitor.png", "limits.png", "live-chat.png", "github.png", "completion.png", "builds.png", "programs.png"]
-TESTS = ["test_speed.py", "test_speed_ui.py", "test_queue_blocks.py","test_queue_policy.py","test_software_updates.py","test_project_review.py","test_builds.py","test_version303.py","test_github_updates.py", "test_task_limits.py", "test_live_tasks.py", "test_queue_projects.py", "test_progress_indicators.py", "test_release.py", "test_browser.py", "test_project_tools.py", "test_app_sync.py", "test_project_setup.py", "test_native.py", "test_features.py", "test_chat_tools.py", "test_inventory.py", "test_transport.py", "test_workspace.py", "test_pc.py",
-         "test_allowance.py", "test_credit_link.py", "test_credit_reader.cjs", "test_deletion.py", "test_models.py"]
+TESTS = ["test_speed.py", "test_speed_ui.py", "test_queue_blocks.py","test_queue_policy.py","test_shared_chat.py","test_software_updates.py","test_project_review.py","test_builds.py","test_version303.py","test_github_updates.py", "test_task_limits.py", "test_live_tasks.py", "test_queue_projects.py", "test_progress_indicators.py", "test_release.py", "test_browser.py", "test_project_tools.py", "test_app_sync.py", "test_project_setup.py", "test_native.py", "test_features.py", "test_chat_tools.py", "test_inventory.py", "test_transport.py", "test_workspace.py", "test_pc.py",
+         "test_allowance.py", "test_credit_link.py", "test_credit_reader.cjs", "test_deletion.py", "test_models.py",
+         "test_context4.py", "test_conversation4.py", "test_local_centre.py", "test_outputs.py",
+         "test_research_ui.py", "test_roadmap.py", "test_roadmap_transport.py", "test_roadmap_ui.py",
+         "test_side_chat.py", "test_turn_control.py"]
 BUILD = """app.manifest compile.py CustomCodex.icns CustomCodex.ico dependencies.py icons.py launcher.c flite.lock.json sign_update.py
 notices.lock.json notices.py release.py runtime.lock.json smoke.py stage.py windows.rc xcb.lock.json libsecret.lock.json
-verify.py download_page.py previews.py""".split() + ["Read me.txt", "Third party.txt"]
+verify.py download_page.py previews.py local_preview.py""".split() + ["Read me.txt", "Third party.txt"]
 home = Path.home()
 if home.parts[-3:] == (".local", "share", "chatgpt-home"):
     home = home.parents[2]
@@ -40,6 +43,23 @@ def label(target):
 
 def filename(target):
     return PREFIX + label(target) + (".tar.gz" if target.startswith("linux") else ".zip")
+
+
+def refresh_notes():
+    """Keep the offline About screen in sync with the local Markdown guide."""
+    path = ROOT / "release_notes.json"
+    guide = (ROOT / f"RELEASE_NOTES_{VERSION}.md").read_text(encoding="utf8")
+    data = json.loads(path.read_text(encoding="utf8"))
+    lines = []
+    for line in guide.splitlines():
+        if line.startswith("| ---"):
+            continue
+        if line.startswith("| "):
+            line = "  —  ".join(cell.strip() for cell in line.strip("|").split("|"))
+        line = re.sub(r"^#{1,3} ", "", line).replace("**", "").replace("`", "")
+        lines.append("• " + line[2:] if line.startswith("- ") else line)
+    data.update(version=VERSION, details="\n".join(lines).strip().split("\n\n"))
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf8")
 
 
 def hash_file(path):
@@ -123,7 +143,7 @@ def companion():
             z.write(input_file(data), name)
         z.write(SOURCES, SOURCES.name)
         z.write(HERE / "Third party.txt", "Third party.txt")
-    paths = [ROOT / name for name in APP_FILES + TESTS + ["README.md"]]
+    paths = [ROOT / name for name in APP_FILES + TESTS + ["README.md", f"RELEASE_NOTES_{VERSION}.md"]]
     paths += [ROOT / name for entries in EXTRAS.values() for name in entries]
     paths += [HERE / name for name in BUILD]
     paths += [HERE / name for name in PREVIEWS]
@@ -143,7 +163,12 @@ if __name__ == "__main__":
     args.add_argument("targets", nargs="*")
     args.add_argument("--companions", action="store_true")
     args.add_argument("--check-only", action="store_true")
+    args.add_argument("--notes-only", action="store_true",
+                      help="Refresh the offline release notes from the versioned Markdown guide and exit.")
     opt = args.parse_args()
+    if opt.notes_only:
+        refresh_notes()
+        raise SystemExit
     OUTPUT.mkdir(exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as pool:
         tasks = [pool.submit(validate_stage if opt.check_only else create, target) for target in

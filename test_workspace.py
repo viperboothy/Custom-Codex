@@ -60,7 +60,9 @@ class QueueTests(unittest.TestCase):
             c.start.return_value = 'saved'
             c.call.return_value = {'turn': {'id': 'turn'}}
             def events():
-                text = 'Verified.\n' + run.marker if result == 'ok' else 'Needs permission.'
+                text = 'Verified.' if result == 'ok' else 'Needs permission.'
+                if result == 'ok' and run.job.get('continuous'):
+                    text += '\n' + run.marker
                 yield dict(method='item/completed', params=dict(threadId='saved', turnId='turn',
                             item=dict(type='agentMessage', text=text, phase='final_answer')))
                 yield dict(method='turn/completed', params=dict(threadId='saved',

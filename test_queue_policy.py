@@ -73,6 +73,154 @@ class ScheduleTests(unittest.TestCase):
             runner.job["state"] = state
             self.ws.end_run(runner)
 
+    def batch(self, *jobs, start=True):
+        return dict(op="start_selected" if start else "queue_selected",
+                    selection=[policy.selection_token(j, self.ws.settings) for j in jobs])
+
+    def test_selected_manual_queue_is_durable_and_start_respects_priority_and_slots(self):
+        low = self.add("Manual", priority="Low", auto=False)
+        high = self.add("Paused", priority="High")
+        high.update(state="Paused")
+        other = self.add("Unselected", auto=False)
+        self.ws.change(dict(op="drain"))
+        self.ws.change(self.batch(low, high, start=False))
+        self.assertFalse(self.ws.settings["enabled"])
+        self.assertNotEqual(other["state"], "Staged")
+        with self.assertRaisesRegex(ValueError, "Enable the queue"):
+            self.ws.change(self.batch(low, high))
+        self.ws = w.Workspace()
+        self.ws.limits = limits()
+        self.ws.checked = time.time()
+        low, high, other = self.ws.jobs
+        self.assertEqual([j["auto"] for j in self.ws.jobs], [False, True, False])
+        self.ws.change(dict(op="enable"))
+        self.assertEqual(self.tick(), [])
+        self.assertFalse(self.ws.view()["upNext"])
+        for job in low, high:
+            self.assertEqual(job["state"], "Staged")
+            self.assertIn("manual start", self.view(job)["waitReason"])
+            self.assertFalse(job["once"])
+        self.ws.change(self.batch(low, high))
+        self.assertTrue(all(j["once"] and j["state"] == "Queued" for j in (low, high)))
+        self.assertEqual(self.tick(), ["Paused"])
+        self.finish(self.ws.active)
+        self.assertEqual(self.tick(), ["Manual"])
+        self.finish(self.ws.active)
+        self.assertEqual(self.tick(), [])
+        self.assertEqual([j["runs"] for j in self.ws.jobs], [1, 1, 0])
+
+    def test_multi_start_reuses_dependencies_folder_exclusion_and_daily_limits(self):
+        self.change(maxRunning=4, dailyTokens=20)
+        parent = self.add("First", folder="shared", auto=False)
+        follow = self.add("After", priority="High", auto=False)
+        follow["dependsOn"] = [parent["id"]]
+        sibling = self.add("Same folder", folder="shared", auto=False)
+        independent = self.add("Other folder", auto=False)
+        self.ws.change(self.batch(*self.ws.jobs))
+        policy.ledger(self.ws.settings)["codexTokens"] = 21
+        self.assertEqual(self.tick(), [])
+        policy.ledger(self.ws.settings)["codexTokens"] = 0
+        self.assertEqual(self.tick(), ["First", "Other folder"])
+        self.assertIn("Waiting for First", self.view(follow)["waitReason"])
+        self.assertIn("Folder in use", self.view(sibling)["waitReason"])
+        self.finish(next(r for r in self.ws.runs if r.job is parent))
+        self.assertEqual(set(self.tick()), {"Same folder", "Other folder", "After"})
+        self.assertFalse(any(j["auto"] for j in self.ws.jobs))
+
+    def test_selection_rejects_ineligible_and_stale_tasks_without_partial_changes(self):
+        first, last = self.add("First", auto=False), self.add("Last", auto=False)
+        clean = deepcopy(last)
+        for update in (dict(state="Running"), dict(state="Done"), dict(state="Review"),
+                       dict(ownerHold=True, state="Paused"), dict(boardClosed=True), dict(boardPending="Review"),
+                       dict(manualTurn="abc"), dict(waitForRelease=True), dict(webFailed=True),
+                       dict(limitComplete=True), dict(limitTokens=8, codexTokens=8),
+                       dict(nextSettings={"auto": True}), dict(profile="other"), dict(once=True), dict(auto=True)):
+            last.update(update)
+            before = deepcopy((self.ws.jobs, self.ws.events))
+            for start in (False, True):
+                with self.subTest(change=update, start=start), self.assertRaises(ValueError):
+                    self.ws.change(self.batch(first, last, start=start))
+                self.assertEqual(before, (self.ws.jobs, self.ws.events))
+            last.clear()
+            last.update(clean)
+        saved = self.batch(first, last)
+        self.ws.set_project("test", last["folder"], "Normal", "api_only")
+        for invalid in [saved, self.batch(), self.batch(first, first), self.batch(first, dict(last, id="gone"))]:
+            with self.assertRaises(ValueError):
+                self.ws.change(invalid)
+        before = self.batch(first, last)
+        last["editVersion"] = 1
+        with self.assertRaises(ValueError):
+            self.ws.change(before)
+        self.assertFalse(first["once"] or last["once"])
+
+    def test_selected_requests_use_one_commit_and_rollback_jobs_and_activity(self):
+        first, last = self.add("First", auto=False), self.add("Last", auto=False)
+        before = deepcopy((self.ws.jobs, self.ws.events, self.file.read_bytes()))
+        with patch.object(self.ws, "save", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.ws.change(self.batch(first, last))
+        self.assertEqual((self.ws.jobs, self.ws.events, self.file.read_bytes()), before)
+        self.assertIs(self.ws.jobs[0], first)
+        with patch.object(self.ws, "save", wraps=self.ws.save) as save:
+            self.ws.change(self.batch(first, last, start=False))
+            save.assert_called_once()
+        self.assertEqual([e["job"] for e in self.ws.events[-2:]], [first["id"], last["id"]])
+        self.ws.change(dict(op="run", id=first["id"]))
+        self.assertEqual(self.tick(), ["First"])
+        self.assertEqual(last["state"], "Staged")
+        self.ws.change(dict(op="pause", id=last["id"]))
+        self.assertEqual(last["state"], "Paused")
+
+    def test_selected_requests_cannot_save_beyond_queue_recovery_limit(self):
+        jobs = [self.add(str(n), auto=False) for n in range(4)]
+        self.ws.change(self.batch(*jobs, start=False))
+        raw = self.file.read_bytes()
+        with patch.object(recovery, "MAX_BYTES", len(raw) + 1):
+            with self.assertRaisesRegex((ValueError, OSError), "queue"):
+                self.ws.change(self.batch(*jobs))
+            self.assertEqual(self.file.read_bytes(), raw)
+            self.assertTrue(all(j["state"] == "Staged" for j in self.ws.jobs))
+            recovery.read_queue(self.file.read_bytes())
+
+    def test_recovered_manual_selection_requires_individual_review(self):
+        jobs = [self.add(name, auto=False) for name in ("Inspect", "Verify")]
+        self.ws.change(self.batch(*jobs, start=False))
+        point = recovery.save_point(self.file, "Queued for later")
+        self.ws.change(self.batch(*jobs))
+        recovery.recover(self.file, point)
+        self.ws = w.Workspace()
+        self.ws.change(dict(op="enable"))
+        with self.assertRaises(ValueError):
+            self.ws.change(self.batch(*self.ws.jobs))
+        self.assertEqual(self.tick(), [])
+        self.assertTrue(all(j["state"] == "Review" and not j["once"] for j in self.ws.jobs))
+
+    def test_large_selected_queue_coalesces_readiness_writes_and_preserves_activity(self):
+        jobs = [self.add(str(n), auto=False) for n in range(24)]
+        self.ws.change(self.batch(*jobs))
+        with patch.object(self.ws, "save", wraps=self.ws.save) as save:
+            self.assertEqual(self.tick(), ["0"])
+            self.assertLessEqual(save.call_count, 3)
+        state = recovery.read_queue(self.file.read_bytes())
+        self.assertEqual(len([e for e in state["events"] if e["kind"] == "Ready"]), len(jobs))
+        self.assertEqual(state["jobs"][0]["state"], "Running")
+        self.assertTrue(all(j["state"] == "Ready" and j["once"] for j in state["jobs"][1:]))
+
+    def test_unwritable_start_never_leaves_a_phantom_running_task(self):
+        first = self.add("First", auto=False)
+        self.ws.change(self.batch(first))
+        saved = self.file.read_bytes()
+        with patch.object(recovery, "MAX_BYTES", len(saved)):
+            with self.assertRaisesRegex(OSError, "queue"):
+                self.tick()
+        self.assertEqual(self.file.read_bytes(), saved)
+        self.assertFalse(self.ws.runs)
+        self.assertEqual(first["runs"], 0)
+        self.assertTrue(first["once"])
+        self.assertNotEqual(first["state"], "Running")
+        self.assertFalse(any(e["kind"] == "Starting" for e in self.ws.events))
+        self.assertEqual(self.tick(), ["First"])
+
     def test_upgrade_defaults_and_validation_are_atomic(self):
         old = json.loads(self.file.read_bytes())
         for key in policy.DEFAULTS:

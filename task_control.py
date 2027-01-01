@@ -9,6 +9,7 @@ import time
 import approval_policy
 import inventory
 import project_spend
+import shared_chat
 import task_limits
 from routing import PRIORITIES, PAID_RULES, project_rule, task_payment, PENDING
 import run_checks
@@ -41,6 +42,8 @@ def dependencies(ws, job, values):
         seen.add(ident)
         node = jobs[ident]
         pending.extend(node.get("dependsOn", []))
+        if previous := node.get("sharedChat", {}).get("after"):
+            pending.append(previous)
         pending.extend(node.get("nextSettings", {}).get("dependsOn", []))
     return list(dict.fromkeys(values))
 
@@ -157,6 +160,7 @@ def check(ws, job, data):
             raise ValueError("Enable a recovery point before unattended work.")
     elif "unattended" in result:
         result["retryTests"] = False
+    shared_chat.check_edit(effective, result)
     return result
 
 
@@ -292,8 +296,13 @@ def boundary(ws, job, state, message):
             state, message = "Queued", "The approved checklist is ready."
             job["sent"] = False
         if changes.get("instructions") and state == "Done":
+            if job.get("continuous") and all(s["status"] == "completed" for s in job["approved"]):
+                # The completed steps remain in the project checklist. A follow-up
+                # is a separate message, with no approved checklist item to run.
+                job.pop("continuous", None)
+                job.pop("approved", None)
             state, message = "Paused", "Follow-up instructions saved. Choose Run once to send them."
-            job["sent"] = False
+            job.update(sent=False, followUpOnly=True)
     if pause and state in PENDING:
         state, message = "Paused", "Paused after this turn. " + message
         job["once"] = False

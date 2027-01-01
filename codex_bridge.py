@@ -90,10 +90,15 @@ class Codex:
                     continue
                 if 'method' in msg:
                     if 'id' in msg or msg['method'] in (
-                        'turn/completed', 'item/completed', 'item/started', 'error',
+                        'turn/started', 'turn/completed', 'item/completed', 'item/started', 'error',
                         'item/agentMessage/delta', 'account/rateLimits/updated', 'turn/plan/updated',
+                        'thread/compacted', 'serverRequest/resolved',
                         'account/login/completed', 'account/updated', 'thread/tokenUsage/updated'):
                         self.events.put(msg)
+                elif str(msg.get('id', '')).startswith('steer-'):
+                    # Keep ordering relative to turn/completed and isolate late
+                    # replies from the synchronous limit and interrupt RPCs.
+                    self.events.put({'method': 'local/steerReply', 'params': msg})
                 else:
                     self.incoming.put(msg)
         finally:
@@ -218,8 +223,21 @@ class Codex:
             opts.update(sandbox="read-only", approvalPolicy="never")
         if mode == "research":
             opts.update(config={"web_search": "live"}, useSearchMcp=False)
+        # Opt in for this thread only. In the bundled 0.180.0 CLI this
+        # experimental tool is otherwise disabled in the default mode.
+        opts.setdefault("config", {})["features"] = {"default_mode_request_user_input": True}
         if mode in GUIDANCE:
             opts["developerInstructions"] = GUIDANCE[mode] + " " + REFERENCE_RULE
+        if mode == "plan" or task.get("boardTask"):
+            # Keep planning local and prevent workers starting an untracked team.
+            opts["config"]["features"].update(multi_agent=False, multi_agent_v2=False)
+            opts["config"]["web_search"] = "disabled"
+            opts["modelProvider"] = "openai"
+        if task.get("boardTask"):
+            opts["config"]["sandbox_workspace_write"] = {"network_access": False}
+            opts["developerInstructions"] = (opts.get("developerInstructions", "") +
+                " Only perform your assigned local role. Do not start other agents, "
+                "use web search or contact external tools or services.")
         if task.get('projectId') and not task.get('thread'):
             opts['projectId'] = task['projectId']
         paid = getattr(self, 'paid_model', None)
@@ -234,7 +252,7 @@ class Codex:
                 opts['serviceTier'] = speed
             if not task['thread']:
                 opts['allowProviderModelFallback'] = False
-        elif task.get('direct'):
+        elif task.get('direct') or task.get('sharedChat'):
             opts['modelProvider'] = 'openai'
         elif task.get('lastSource') == 'api':
             model = task.get('codexModel') or self.call('config/read', {})['config'].get('model')
@@ -249,12 +267,18 @@ class Codex:
             opts['developerInstructions'] = opts.get('developerInstructions', '') + ' ' + guidance(task)
         if task['thread']:
             info = self.call('thread/read', {'threadId': task['thread']})['thread']
-            last = self.call('thread/turns/list', {'threadId': task['thread'], 'limit': 1,
-                             'sortDirection': 'desc', 'itemsView': 'notLoaded'})['data']
-            if info['status']['type'] == 'active' or (last and turn_still_open(last[0])):
+            def check_latest():
+                last = self.call('thread/turns/list', {'threadId': task['thread'], 'limit': 1,
+                                 'sortDirection': 'desc', 'itemsView': 'notLoaded'})['data']
+                if last and turn_still_open(last[0]):
+                    raise RpcError('The original chat may still be working. Wait for it to finish, then refresh.')
+                if task.get("sharedChat") and not task.get("lastTurn") and last:
+                    raise RpcError("The new shared chat already has a turn. Review it before continuing.")
+                if task.get('lastTurn') and (not last or last[0]['id'] != task['lastTurn']):
+                    raise RpcError('A different turn is now the latest. Review the thread before continuing.')
+            check_latest()
+            if info['status']['type'] == 'active':
                 raise RpcError('The original chat may still be working. Wait for it to finish, then refresh.')
-            if task.get('lastTurn') and (not last or last[0]['id'] != task['lastTurn']):
-                raise RpcError('A different turn is now the latest. Review the thread before continuing.')
             if task.get('updated') and info['updatedAt'] > task['updated']:
                 raise RpcError('This session changed after selection. Review it before continuing.')
             if Path(info['cwd']).resolve() != Path(task['folder']):
@@ -270,10 +294,24 @@ class Codex:
                                 'No continuation was sent.') from None
         else:
             response = self.call('thread/start', opts, 90)
-        if task.get('direct') and response.get('modelProvider') != 'openai':
+        if (task.get('direct') or task.get('boardTask') or task.get('sharedChat')) and response.get('modelProvider') != 'openai':
             raise RpcError('This chat needs the OpenAI provider. No message was sent.')
+        if task.get("sharedChat") and task.get("thread"):
+            if response["thread"]["id"] != task["thread"]:
+                raise RpcError("The shared chat changed. No message was sent.")
+            # Another writer could have finished a turn between the first read and resume.
+            check_latest()
         if mode in READ_ONLY and (response.get("sandbox") or {}).get("type") != "readOnly":
             raise RpcError("Codex did not confirm read-only access. No message was sent.")
+        if mode == "plan" and (response["sandbox"].get("networkAccess") is not False
+                               or response.get("approvalPolicy") != "never"):
+            raise RpcError("Codex did not confirm local planning permissions. No message was sent.")
+        if task.get("boardTask"):
+            sandbox = response.get("sandbox") or {}
+            expected = "readOnly" if mode in READ_ONLY else "workspaceWrite"
+            if (sandbox.get("type") != expected or sandbox.get("networkAccess") is not False
+                    or response.get("approvalPolicy") != opts["approvalPolicy"]):
+                raise RpcError("Codex did not confirm local project permissions. No message was sent.")
         self.run_model = response.get('model')
         if selected and (self.run_model != selected or response.get('modelProvider') != 'openai'):
             raise RpcError('Codex did not confirm the chosen model. Choose another model. No prompt was sent.')
@@ -284,6 +322,27 @@ class Codex:
                                               or self.run_model != self.paid_model):
             raise RpcError('The paid model or provider changed. Check API settings.')
         return response['thread']['id']
+
+    def compact(self, thread):
+        """The server acknowledges this RPC before assigning a turn ID."""
+        import time
+        self.call("thread/compact/start", {"threadId": thread})
+        until = time.monotonic() + 20
+        while True:
+            try:
+                event = self.events.get(timeout=max(0, until - time.monotonic()))
+            except queue.Empty:
+                break
+            if event is None:
+                break
+            p = event.get("params", {})
+            if event.get("method") == "turn/started" and p.get("threadId") == thread:
+                return p["turn"]["id"]
+            if "id" in event:
+                self.send({"id":event["id"], "error":{"code":-32601, "message":"Unsupported during compaction"}})
+            if time.monotonic() >= until:
+                break
+        raise RpcError("Compaction status unknown. Reload the conversation before retrying.")
 
     def interrupt(self, thread, turn):
         if turn:

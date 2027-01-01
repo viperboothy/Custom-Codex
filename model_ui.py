@@ -168,7 +168,9 @@ class TaskModel(Dialog):
         extra = self.controls.value()
         if not self.controls.confirm(extra):
             return False
-        choice = self.picker.value()
-        choice.setdefault("speed", "")  # Returning to Auto clears even a staged override.
+        choice = {}
+        if not self.controls.job.get("sharedChat"):
+            choice = self.picker.value()
+            choice.setdefault("speed", "")  # Returning to Auto clears even a staged override.
         self.parent().ws.change(dict(op="configure", id=self.job_id, payment=mode,
                                      expectedRule=self.fallback, **self.checks.value(), **choice, **extra))

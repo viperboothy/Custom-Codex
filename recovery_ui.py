@@ -142,7 +142,7 @@ class UpdateSafely(TaskDialog):
 
 def restart(home):
     ws=home.ws
-    if ws.active or ws.media or ws.deleting or ws.approvals:
+    if ws.active or ws.media or ws.side_request or ws.deleting or ws.approvals:
         raise ValueError("Finish all requests before restarting.")
     if not message(home,"Restart Custom Codex?", "Save any unsent drafts first. The updated app will check "
                    "the queue when you reconnect.", "Restart"):
@@ -201,7 +201,8 @@ class RecoveryCopies(Dialog):
                        "Save any unsent drafts first.", "Restore and restart", True):
             return
         with self.ws.lock:
-            if self.ws.active or self.ws.media or self.ws.deleting or self.ws.maintenance:
+            if (self.ws.active or self.ws.media or self.ws.side_request
+                    or self.ws.deleting or self.ws.maintenance):
                 self.error.setText("Finish all active work first.")
                 self.error.show()
                 return

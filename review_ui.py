@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QListWidget, QListWidgetItem
 from chat_tools_ui import TaskDialog
 from codex_bridge import daemon
 import project_review as review
+from task_stats import display_status
 from ui_parts import button, label, line, message, row, text_area
 
 
@@ -166,12 +167,16 @@ class Completion(TaskDialog):
         total=len(rec.items)
         done=total-len(rec.pending)
         count=f"{done}/{total}  ·  {done/total:.0%}" if total else "No file checklist found"
-        status=rec.status or "Completion unknown"
+        lines=[]
+        if self.job:
+            lines.append(" · ".join(filter(None, ("Task", *display_status(self.job)))))
+        if self.job and not self.file_record.status and rec.name in ("Task plan","Approved work"):
+            lines.append(rec.name+"  ·  "+count)
+        else:
+            lines.append("Project · "+(rec.status or "Completion unknown")+"  ·  "+count)
         if verification.failed:
-            status="File check needs review"
-        elif self.job and self.job["state"]=="Done":
-            status="Turn finished  ·  "+status
-        self.summary.setText(status+"  ·  "+count)
+            lines.append("File check needs review")
+        self.summary.setText("\n".join(lines))
         self.location.setText(str(Path(self.folder)/self.file_record.name) if self.file_record.name else
                               self.folder+("  ·  "+rec.name if rec.name else ""))
         self.items.blockSignals(True)
@@ -193,7 +198,7 @@ class Completion(TaskDialog):
         if not self.project or self.project["profile"]!=self.ws.settings["profile"]:
             note="Use the project in the active queue profile to continue its checklist."
         elif rec.gate or rec.issue:
-            note="Review the project hold first. No items from this file will be queued."
+            note=(rec.context + " " if rec.context else "") + "Review the project hold first. No items from this file will be queued."
         elif self.existing:
             note="My checklist already has open items. Continue it from Queue or edit it in Projects before importing."
         self.note.setText(note)

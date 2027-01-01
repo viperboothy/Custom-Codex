@@ -1,17 +1,82 @@
 """Signed releases from a selected folder or GitHub, automatic checks and rollback."""
+import json
+import re
 import threading
+import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtWidgets import QCheckBox, QFileDialog
+from PySide6.QtWidgets import QCheckBox, QFileDialog, QWidget
 
 from chat_tools_ui import TaskDialog
 from codex_bridge import daemon
-from locations import BUNDLE, HOME, VERSION
-from ui_parts import Combo, ReadDialog, button, label, line, message, row
+from locations import BUNDLE, HOME, VERSION, atomic_json
+from ui_parts import Combo, ReadDialog, button, col, label, line, message, now_text, row, scroller
 import github_updates as releases
 from updates import BASE_VERSION, STARTUP_NOTICE, updater
 
 _guard = threading.RLock()
+_history_lock = threading.Lock()
+_check_events = ("Check failed", "No new download", "Release listed", "Update verified")
+_events = (*_check_events, "Update prepared", "Return to original requested", "Version opened")
+_sources = ("GitHub", "Local folder", "Application")
+
+
+def history(client):
+    """Installation history contains no source paths, repository names or server responses."""
+    try:
+        path = client.root / "history.json"
+        if path.is_symlink() or path.stat().st_size > 65536:
+            return []
+        data = json.loads(path.read_text(encoding="utf8"))
+        return [e for e in data[-100:] if isinstance(e, dict) and e.get("event") in _events
+                and e.get("source") in _sources and type(e.get("time")) in (float, int)
+                and 0 < e["time"] < 10**11 and isinstance(e.get("version"), str)
+                and re.fullmatch(r"(?:[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})?", e["version"])]
+    except (OSError, ValueError, TypeError, RecursionError):
+        return []
+
+
+def log_update(client, event, source=None, version=""):
+    entry = dict(event=event, time=time.time(), version=version,
+                 source=("Application" if source is None else
+                         "GitHub" if source.mode == "github" else "Local folder"))
+    try:
+        with _history_lock:
+            atomic_json(client.root / "history.json", [*history(client)[-99:], entry])
+        return True
+    except OSError:
+        # Losing local history must never change an update decision.
+        return False
+
+
+def log_check(client, source, result):
+    event = ("Check failed" if result is None else "No new download" if not result.release
+             else "Update verified" if result.data else "Release listed")
+    return log_update(client, event, source, result.release if result else "")
+
+
+def last_check(client):
+    return next((e for e in reversed(history(client)) if e["event"] in _check_events), None)
+
+
+def history_line(entry):
+    return "  ·  ".join(filter(None, (now_text(entry["time"]), entry["event"],
+                                      entry["version"], entry["source"])))
+
+
+def last_check_text(client):
+    entry = last_check(client)
+    return "Last check   " + history_line(entry) if entry else "No update checks recorded yet."
+
+
+def show_history(parent, client, file=None):
+    records = [(event["time"], history_line(event)) for event in history(client)]
+    if file:
+        from software_ui import program_history
+        records.extend((e["time"], now_text(e["time"]) + "  ·  " + e["text"]) for e in program_history(file))
+    title = "Update history" if file else "Application update history"
+    ReadDialog(parent, title, "\n\n".join(line for _, line in sorted(records, reverse=True)) or
+               "No update activity recorded for this installation.").exec()
 
 
 class UpdateMonitor(QObject):
@@ -27,6 +92,8 @@ class UpdateMonitor(QObject):
         self.host = host
         self.offer = None
         self.prepared = ""
+        checked = last_check(updater())
+        self.check_failed = bool(checked and checked["event"] == "Check failed")
         self.read_pending()
         if BUNDLE:
             self.timer.start()
@@ -46,6 +113,8 @@ class UpdateMonitor(QObject):
         self.running = False
         if source and releases.settings(updater()) != source:
             return
+        if source:
+            self.check_failed = result is None
         if prepared:
             self.read_pending()
         if result is not None:
@@ -68,24 +137,27 @@ class UpdateMonitor(QObject):
             try:
                 ws = self.host.ws
                 notify_only = source.mode == "github" and (
-                    not source.prepare or not ws or ws.active or ws.media or ws.approvals)
+                    not source.prepare or not ws or ws.active or ws.media or ws.side_request or ws.approvals)
                 result = releases.check(client, source, notify_only=bool(notify_only))
                 release = result.release
                 with _guard:
                     if (release and not self.host.ending and releases.settings(client) == source
                             and client.staged() != release):
                         if (result.data and ws and ws is self.host.ws and not ws.active
-                                and not ws.media and not ws.approvals):
+                                and not ws.media and not ws.side_request and not ws.approvals):
                             import recovery
                             recovery.prepare(ws, client, result.data, automatic=True)
                             prepared = True
                             text = f"Version {release} is ready. Review your queue on the next launch."
                         else:
-                            text = (f"GitHub lists version {release}. Open Updates in the footer to verify it."
+                            text = (f"GitHub lists version {release}. Open Settings → Updates to verify it."
                                     if not result.data else
-                                    f"Version {release} is available. Open Updates in the footer to review it.")
+                                    f"Version {release} is available. Open Settings → Updates to review it.")
             except (OSError, ValueError):
                 pass  # Offline or invalid sources must not disturb ongoing work.
+            log_check(client, source, result)
+            if prepared:
+                log_update(client, "Update prepared", source, release)
             try:
                 self.detected.emit(text,source,result,prepared)
             except RuntimeError:
@@ -97,7 +169,16 @@ class UpdateDialog(TaskDialog):
     def __init__(self, home):
         super().__init__(home, "Application updates", 580, action="Save settings")
         self.client = updater()
+        # Keep the confirmation controls reachable on short screens.
+        page = QWidget()
+        self.body.addWidget(scroller(page), 1)
+        self.body = col(page, gap=10, pad=(0, 0, 12, 0))
+        screen = self.screen().availableGeometry()
+        self.resize(min(675, screen.width() - 42), min(660, screen.height() - 54))
         self.hint(f"Running Custom Codex {VERSION}  ·  Original download {BASE_VERSION}")
+        self.history = button("View history", lambda: show_history(self, self.client), "link")
+        self.last_check = label(last_check_text(self.client), "muted", wrap=True)
+        self.body.addLayout(row((self.last_check, 1), self.history))
         self.monitor = getattr(home.host,"updates",None)
         self.installing = False
         saved = releases.settings(self.client)
@@ -140,6 +221,7 @@ class UpdateDialog(TaskDialog):
         from software_ui import SoftwareUpdates
         self.programs = button("Installed programs…",lambda:home.dialog(SoftwareUpdates),"compact")
         self.body.addLayout(row(self.programs,1,self.copies,self.rollback,gap=6))
+        self.body.addStretch(1)
         self.rollback.setEnabled(self.client.ready.exists())
         self.change, self.release_notes = None, ""
         self.source.currentIndexChanged.connect(self.change_source)
@@ -168,6 +250,8 @@ class UpdateDialog(TaskDialog):
         from recovery_ui import restart
         try:
             self.pending()
+            if self.ws.side_request:
+                raise ValueError("Finish the side conversation before restarting.")
             if not self.monitor or not self.monitor.prepared:
                 raise ValueError("Check for a verified update first.")
             restart(self.home)
@@ -178,7 +262,8 @@ class UpdateDialog(TaskDialog):
         if self.working or not self.change:
             return
         import recovery
-        if self.ws.active or self.ws.media or self.ws.approvals or self.ws.maintenance or self.ws.deleting:
+        if (self.ws.active or self.ws.media or self.ws.side_request or self.ws.approvals or
+                self.ws.maintenance or self.ws.deleting):
             self.fail("Finish current work or use Update safely to choose when to pause.")
             return
         if not message(self,"Update and restart Custom Codex?",
@@ -197,6 +282,7 @@ class UpdateDialog(TaskDialog):
 
     def restart_verified(self, result):
         release,_ = result
+        self.log_prepared(release)
         self.clear_result()
         self.pending()
         if self.monitor:
@@ -207,7 +293,7 @@ class UpdateDialog(TaskDialog):
         except (ValueError,OSError):
             unchanged=False
         with self.ws.lock:
-            if (self.ws.active or self.ws.media or self.ws.deleting or self.ws.approvals
+            if (self.ws.active or self.ws.media or self.ws.side_request or self.ws.deleting or self.ws.approvals
                     or self.ws.maintenance or not unchanged):
                 self.fail("Work or the prepared update changed. Review it before restarting.")
                 return
@@ -298,6 +384,10 @@ class UpdateDialog(TaskDialog):
             self.installing=False
         self.status.setText(checking if busy else self.state_text())
 
+    def log_prepared(self, release):
+        if not log_update(self.client, "Update prepared", self.options(), release):
+            self.last_check.setText("Could not save update history.")
+
     def apply(self):
         with _guard:
             self.options().save(self.client)
@@ -309,11 +399,15 @@ class UpdateDialog(TaskDialog):
 
     def check(self):
         if self.change:
+            if self.ws.side_request:
+                self.fail("Finish the side conversation before preparing the update.")
+                return
             try:
                 from recovery_ui import UpdateSafely
                 box = UpdateSafely(self.home, self.client, self.change)
                 box.exec()
                 if box.prepared:
+                    self.log_prepared(self.client.staged())
                     if self.monitor:
                         self.monitor.offer=None
                     self.clear_result()
@@ -324,8 +418,23 @@ class UpdateDialog(TaskDialog):
             except (OSError, ValueError) as exc:
                 self.fail(exc)
             return
-        source = self.options()
-        self.work(lambda: releases.check(self.client, source), lambda result: self.result_found(source, result))
+        source, client = self.options(), self.client
+        def verify():
+            try:
+                result = releases.check(client, source)
+            except Exception:
+                log_check(client, source, None)
+                raise
+            log_check(client, source, result)
+            return result
+        self.work(verify, lambda result: self.result_found(source, result))
+
+    def finish(self, done, result):
+        if not self.disposed:
+            self.last_check.setText(last_check_text(self.client))
+            if self.monitor and not self.installing:
+                self.monitor.check_failed = isinstance(result, ValueError)
+        super().finish(done, result)
 
     def result_found(self, source, result):
         if source != self.options():
@@ -351,13 +460,14 @@ class UpdateDialog(TaskDialog):
         if message(self, "Return to the original download?", "This removes the staged update and disables "
                    "automatic updates. Your account and projects are kept.", "Use original"):
             try:
-                if self.ws.active or self.ws.media or self.ws.deleting:
+                if self.ws.active or self.ws.media or self.ws.side_request or self.ws.deleting:
                     raise ValueError("Finish active work before rolling back.")
                 import recovery
                 recovery.snapshot(self.ws, "Before returning to original version")
                 with _guard:
                     self.client.revert()
                     recovery.marker(self.ws.file).unlink(missing_ok=True)
+                log_update(self.client, "Return to original requested", version=BASE_VERSION)
                 self.folder.clear()
                 self.repository.clear()
                 self.source.select("folder")

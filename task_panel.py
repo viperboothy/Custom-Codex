@@ -234,8 +234,12 @@ class TaskPanel:
         self.auto.setEnabled(not j.get("manualTurn"))
         self.pc = tick("Desktop tools", j["pc"])
         body.addLayout(row(self.auto,1,self.pc))
-        body.addWidget(hint("Desktop tools need separate app access and a decision for each action. "
-                            "Choose the paid model in API access."))
+        if j.get("sharedChat"):
+            body.addWidget(hint("Shared chat · Each task uses the same project, model and Codex only rule. "
+                                "Unsent tasks can leave via Queue → More → Leave shared chat."))
+        else:
+            body.addWidget(hint("Desktop tools need separate app access and a decision for each action. "
+                                "Choose the paid model in API access."))
         self.milestone = line("Milestone, for example 2.0 RC1")
         self.milestone.setMaxLength(65)
         self.milestone.setText(j.get("milestone",""))
@@ -272,6 +276,11 @@ class TaskPanel:
             options.append((j["continuous"], "Keep original checklist"))
             self.steps[j["continuous"]] = j["approved"]
         self.continuous = Combo("Select reviewed checklist", options, j.get("continuous",""))
+        if j.get("sharedChat"):
+            for control_ in (self.assign_project, dialog.payment, dialog.picker, self.pc, dialog.checks.verify,
+                             self.continuous):
+                control_.setEnabled(False)
+                control_.setToolTip("Unavailable while this task uses a shared chat.")
         body.addWidget(self.continuous)
         self.plan = text_area("Save a project checklist in Projects to use continuous development.", read=True)
         self.plan.setFixedHeight(116)

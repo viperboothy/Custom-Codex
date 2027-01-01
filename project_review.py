@@ -58,6 +58,7 @@ class Record:
     digest: str = ""
     gate: str = ""
     issue: str = ""
+    context: str = ""
 
     @property
     def pending(self):
@@ -127,9 +128,12 @@ def read_list(name,raw):
         elif not items and len(header)<20 and line.strip():
             header.append(line.replace("*","").strip())
     # Treat an explicit current status as evidence. Dates in an old work log are not current status.
-    match = SUMMARY.search(re.sub(r"(?<=\.)\s+", "\n", "\n".join(header)))
+    headings = re.sub(r"(?<=\.)\s+", "\n", "\n".join(header))
+    match = SUMMARY.search(headings)
     status=gate(match[1]) if match else ""
-    return Record(name,tuple(items),hashlib.sha256(raw).hexdigest(),status)
+    context = " ".join(headings[match.start():].split("\n", 1)[0].lstrip("# ").split())[:240] if match else ""
+    return Record(name,tuple(items),hashlib.sha256(raw).hexdigest(),status,
+                  context=context if context.isprintable() else "")
 
 
 def precedence(name):
@@ -196,15 +200,22 @@ def summaries(p, reports):
             if known.status and known.status!="Work left":
                 p["status"]=PARTIAL if known.status==DONE and p["remaining"] else known.status
         return
+    statuses={rec.status for rec in records.values()}
+    status = next((s for s in (BLOCKED,PARTIAL,"Work left",APPROVAL,TESTING) if s in statuses), DONE)
+    p["checklistStatus"] = status
+    p["checklistDetail"] = ""
     done=total=0
     pending=[]
     extra=[]
     for folder,rec in records.items():
         tag = (Path(folder).name+" / " if len(records)>1 else "")+rec.name
-        if rec.issue:
-            pending.append(rec.issue)
-        if rec.gate:
-            pending.append(tag+" · "+rec.gate)
+        issue = rec.issue or rec.context or rec.gate
+        if issue:
+            pending.append(" · ".join(filter(None,(tag, issue))))
+        if rec.status == status and not p["checklistDetail"]:
+            specific = issue or next((i.step for i in rec.pending if i.gate == status), "")
+            if specific:
+                p["checklistDetail"] = " · ".join(filter(None, (tag, specific)))
         if rec.items:
             entries=[(i.step,i.done) for i in rec.items]
             extra.append((tag,entries))
@@ -218,35 +229,18 @@ def summaries(p, reports):
             p["progress"]=(done,total,"Project file" if len(extra)==1 else "Project files")
     p["remaining"]=list(dict.fromkeys([*pending,*p["remaining"]]))
     if p["remaining"]:
-        p["next"]=p["remaining"][0][:220]
+        p["next"]=(p["checklistDetail"] or p["remaining"][0])[:220]
     if p.get("inProgress") or any(j["state"]!="Done" for j in p["jobs"]):
         return
-    statuses={rec.status for rec in records.values()}
     if p["status"] in ("Failed","Interrupted","Limit reached","Blocked","Review"):
         return
-    for state in (BLOCKED,PARTIAL,"Work left",APPROVAL,TESTING):
-        if state in statuses:
-            p["status"]=state
-            return
-    p["status"]=PARTIAL if p["remaining"] else DONE
+    p["status"]=PARTIAL if status == DONE and p["remaining"] else status
 
 
 def turn_outcome(job, record=None):
-    if job["state"]!="Done":
-        return ""
-    if job.get("testFailed") or job.get("webFailed"):
-        return BLOCKED
-    if record and record.status and record.status!=DONE:
-        return PARTIAL if record.status=="Work left" else record.status
-    steps=job.get("approved") or job.get("plan") or []
-    if any(s["status"]!="completed" for s in steps):
-        return PARTIAL
-    if (job.get("webCheck") and not job.get("webReport")) or (
-            job.get("testCommand") and job.get("testResult")!="Passed"):
-        return TESTING
-    if steps or (record and record.status==DONE) or job.get("webReport") or job.get("testResult"):
-        return DONE
-    return "Turn finished"
+    """Compatibility for finished-turn callers. A project record never certifies a task."""
+    from task_stats import task_status
+    return task_status(job)[0] if job["state"] == "Done" else ""
 
 
 @dataclass(frozen=True)

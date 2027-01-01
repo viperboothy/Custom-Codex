@@ -133,7 +133,8 @@ class MainWindow(QMainWindow):
             self.hosted.refresh()
             if self.ws:
                 self.ws.credit_link.tick(lambda url: QDesktopServices.openUrl(QUrl(url)))
-                enabled = self.ws.settings["enabled"] or self.ws.chat.busy or bool(self.ws.media or self.ws.runs)
+                enabled = self.ws.settings["enabled"] or self.ws.chat.busy or bool(
+                    self.ws.media or self.ws.runs or self.ws.side_request)
                 self.queue_action.setText("Stop all" if enabled else "Enable queue")
                 active = self.ws.active
                 note = ("Paid media request" if self.ws.media else "Chat in progress" if self.ws.chat.busy else "Task running" if active else
@@ -291,6 +292,8 @@ class MainWindow(QMainWindow):
             item.setEnabled(False)
         self.queue_action.setEnabled(False)
         self.stack.setCurrentWidget(self.welcome)
+        if self.hosted:
+            self.hosted.chat.close_session()
         if self.ws:
             self.ws.shutdown()
             self.ws = None

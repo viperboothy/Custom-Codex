@@ -2,11 +2,12 @@
 from html import escape
 from pathlib import Path
 import re
+import time
 
 from PySide6.QtCore import QEvent, Qt, QSize, Signal, QRect, QTimer
 from PySide6.QtGui import QTextCursor, QTextBlockFormat, QTextCharFormat, QDesktopServices, QFontMetrics
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QListWidget, QListWidgetItem,
-                               QMenu, QStyle, QStyledItemDelegate, QTextBrowser, QWidget)
+                               QMenu, QStyle, QStyledItemDelegate, QSplitter, QWidget)
 
 from inventory import assignment, folder_project, project_roots
 from attachments import Attachment, FILE_TYPES, encode_image, read_file, validate
@@ -19,16 +20,24 @@ from model_ui import ModelPicker, effort_title
 from models import SPEED_NAMES, task_selection
 from routing import DIRECT_PAID, FOLDER_OPTIONS, chat_rule, project_rule
 from settings_ui import Access, Billing, confirm_api
+import chat_state
+from transcript_ui import Transcript, FindMessages, shortcut, timestamp
+from task_stats import clock_text, stamp
+from local_undo import Undo
+from local_context import decode_link, file_link
+import message_tools
 from ui_parts import Combo, Dialog, button, clipped, col, label, layout, line, message, now_text, panel, row
 
 USER = Qt.ItemDataRole.UserRole
 IN_PROGRESS = int(USER) + 1
+PROJECT_GROUP = int(USER) + 2
 
 
 class ChatRows(QStyledItemDelegate):
     """Keep a live conversation visible even when Qt selects or disables a different row."""
     def paint(self, painter, option, index):
-        if not index.data(IN_PROGRESS):
+        active, group = index.data(IN_PROGRESS), index.data(PROJECT_GROUP)
+        if not active and not group:
             return super().paint(painter, option, index)
         from appearance import paint
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
@@ -38,18 +47,27 @@ class ChatRows(QStyledItemDelegate):
         painter.save()
         painter.setClipRect(rect)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(paint("#22415e" if selected else "#1c344f" if hover else "#172a40"))
+        if active:
+            background = "#22415e" if selected else "#1c344f" if hover else "#172a40"
+        else:
+            background = "#213b3d" if selected else "#1b3337" if hover else "#202c3b"
+        painter.setBrush(paint(background))
         painter.drawRoundedRect(rect, 7, 7)
-        painter.fillRect(QRect(rect.left(), rect.top()+5, 4, rect.height()-10), paint("#9fc9ff"))
-        for n, (text, color, size) in enumerate(((title, "#ebf4ff", 13), (detail, "#9fc9ff", 12))):
+        if active:
+            painter.fillRect(QRect(rect.left(), rect.top()+5, 4, rect.height()-10), paint("#9fc9ff"))
+        colors = ("#ebf4ff", "#9fc9ff") if active else ("#81e8c8", "#b7c9da")
+        for n, text in enumerate((title, detail)):
             font = option.font
-            font.setBold(True)
-            font.setPixelSize(size)
+            font.setBold(not group or n == 0)
+            font.setPixelSize(13 if n == 0 else 12)
             painter.setFont(font)
-            painter.setPen(paint(color))
+            painter.setPen(paint(colors[n]))
             area = QRect(rect.left()+10, rect.top()+5+21*n, max(1, rect.width()-17), 21)
+            metrics = QFontMetrics(font)
+            if group and n == 1 and metrics.horizontalAdvance(text) > area.width():
+                text = text.replace(" · ", "  ")
             painter.drawText(area, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                             QFontMetrics(font).elidedText(text, Qt.TextElideMode.ElideRight, area.width()))
+                             metrics.elidedText(text, Qt.TextElideMode.ElideRight, area.width()))
         painter.restore()
 
 
@@ -62,7 +80,8 @@ def draft_key(folder, project, origin=None):
     return ("new", folder, project)
 
 
-LINK = re.compile(r"\[([^\]\n]{1,220})\]\((https?://[^\s<>]+?)\)(?=$|[\s.,;:!?)\]])|(https?://[^\s<>]+)")
+LINK = re.compile(r"\[([^\]\n]{1,220})\]\(([^<>\n]{1,2048}?)\)(?=$|[\s.,;:!?)\]])|(https?://[^\s<>]+)"
+                  r"|\x60([^\x60\n]{1,1024})\x60|(?<![\w/.:])([\w./-]+\.\w{1,15}(?:#L|:)\d{1,8})(?=$|[\s.,;:!?)\]])")
 
 
 def inline(text):
@@ -71,19 +90,22 @@ def inline(text):
         return re.sub(r"\x60([^\x60]+)\x60", r'<span style="font-family:monospace;color:#90dec8">\1</span>', s)
     parts, pos = [], 0
     for m in LINK.finditer(text):
-        url = m[2] or m[3].rstrip('.,;:!?)"]')
-        if not web_url(url):
+        target = m[2] or m[4] or m[5] or m[3].rstrip('.,;:!?)"]')
+        url = target if web_url(target) else file_link(target)
+        if not url:
             continue
         parts.append(markup(text[pos:m.start()]))
-        parts.append('<a style="color:#9fc9ff" href="' + escape(url) + '">' + escape(m[1] or url) + '</a>')
-        pos = m.end() if m[2] else m.start() + len(url)
+        parts.append('<a style="color:#9fc9ff" href="' + escape(url) + '">' + escape(m[1] or target) + '</a>')
+        pos = m.start() + len(target) if m[3] else m.end()
     return "".join(parts) + markup(text[pos:])
 
 
-def render(role, text):
+def render(role, text, when=""):
     """Never load embedded markup or images. Web links require an explicit click and confirmation."""
     color = {"You": "#a9caff", "Codex": "#79e4c1"}.get(role, "#efc68c")
-    out = [f'<p style="margin:18px 0 5px;color:{color};font-weight:700">{escape(role)}</p>']
+    tag = f' &nbsp; <span style="font-weight:400;font-size:12px;color:#a4b8cb">{escape(when)}</span>' if when else ""
+    out = [f'<p style="margin:18px 0 5px;color:{color};font-weight:700">'
+           f'<span id="cc-message">{escape(role)}</span>{tag}</p>']
     code = False
     for raw in text.splitlines():
         if raw.lstrip().startswith(chr(96) * 3):
@@ -98,15 +120,6 @@ def render(role, text):
                 s = "<b>" + s.lstrip("# ") + "</b>"
             out.append('<div style="margin:2px 0">' + s + '</div>' if s else '<div style="font-size:8px">&#160;</div>')
     return "".join(out)
-
-
-class Transcript(QTextBrowser):
-    def resizeEvent(self, event):
-        bar = self.verticalScrollBar()
-        follow = bar.maximum() - bar.value() <= 16
-        super().resizeEvent(event)
-        if follow:
-            bar.setValue(bar.maximum())
 
 
 class ChatRules(Dialog):
@@ -202,11 +215,11 @@ class QueueComparison(Dialog):
         self.home = home
         self.page = home.chat
         self.rows = {j["id"]: j for j in chat_tasks(home.state)}
-        preferred = self.page.inherited or self.page.model_tasks.get(self.page.model_key)
-        active = linked_model_task(list(self.rows.values()), None, preferred)
-        self.choice = Combo("Linked task", [(k, j["title"] + "   ·   " + j["state"])
+        # The dialog can suggest a task without silently adopting its settings.
+        active = max(self.rows.values(), key=chat_state.task_order, default=None)
+        self.choice = Combo("Linked task", [(k, j["title"] + "   ·   " + chat_state.task_status(j))
                                            for k, j in self.rows.items()],
-                            active["id"] if active else preferred)
+                            active["id"] if active else None)
         self.body.addWidget(self.choice)
         self.folder = label("", "muted")
         self.body.addWidget(self.folder)
@@ -289,12 +302,25 @@ class ChatPage(QWidget):
         self.paid_once = False
         self.drafts = {}
         self.profile_drafts = {}
+        self.read_state = chat_state.ReadState(self.ws)
+        self.undo = Undo(self)
+        self.save_draft_timer = QTimer(self)
+        self.save_draft_timer.setSingleShot(True)
+        self.save_draft_timer.timeout.connect(self.flush_drafts)
+        self.last_draft = None
+        self.draft_dirty = False
+        self.status_by_thread = {}
         self.files, self.file_drafts, self.submitted = [], {}, None
         self.reading_files = False
         self.prepared.connect(self.got_files)
         self.project_shared.connect(self.share_result)
         self.setAcceptDrops(True)
         self.rows = []
+        self.draft_rows = {}
+        self.expanded_groups = set()
+        self.group_titles = {}
+        self.inbox_chat = None
+        self.inbox_filtered = False
         self.running_threads = set()
         self.starting = []
         self.thread_models = {}
@@ -306,11 +332,23 @@ class ChatPage(QWidget):
         self.project_roots = {}
         self.other_projects = {}
         self.other_chats = {}
-        body = layout(self, gap=14)
+        body = layout(self, gap=0)
+        self.split = QSplitter(Qt.Orientation.Horizontal)
+        # The stack also measures hidden pages, before optional actions are hidden.
+        # Use a stable floor so a changing title or running status can't resize the window.
+        self.split.setMinimumSize(535, 320)
+        self.split.setChildrenCollapsible(False)
+        self.split.setHandleWidth(10)
+        self.panes = QSplitter(Qt.Orientation.Horizontal)
+        self.panes.setHandleWidth(9)
+        self.panes.setChildrenCollapsible(False)
+        self.panes.addWidget(self.split)
+        self.panes.setMinimumSize(660, 320)
+        body.addWidget(self.panes)
         self.side, left = panel(gap=10, pad=12)
         self.side.setMinimumWidth(228)
-        self.side.setMaximumWidth(310)
-        body.addWidget(self.side, 1)
+        self.side.setMaximumWidth(475)
+        self.split.addWidget(self.side)
         self.new = button("+  New chat", self.new_chat, "primary")
         self.active_count = button("", self.show_active, "link", "Show conversations in progress")
         self.active_count.hide()
@@ -330,6 +368,7 @@ class ChatPage(QWidget):
         self.chats.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.chats.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.chats.currentItemChanged.connect(self.pick_thread)
+        self.chats.itemClicked.connect(self.toggle_group)
         self.chats.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.chats.customContextMenuRequested.connect(self.chat_menu)
         left.addWidget(self.chats, 1)
@@ -337,8 +376,17 @@ class ChatPage(QWidget):
         self.delete_btn = button("Delete chat…", self.delete_chat, "remove",
                                  "Permanently delete the selected chat")
         left.addLayout(row((self.count, 1), self.delete_btn, gap=5))
-        right = col(gap=7)
-        body.addLayout(right, 3)
+        self.content = QWidget()
+        right = col(self.content, gap=7)
+        self.split.addWidget(self.content)
+        self.split.setStretchFactor(0, 0)
+        self.split.setStretchFactor(1, 1)
+        self.split.splitterMoved.connect(self.save_width)
+        self.toggle_list = button("◀ Chats", self.toggle_sidebar, "link", "Show or hide chats (Ctrl+B)")
+        self.find_btn = button("Find", lambda: self.find.begin(), "link", "Find in messages (Ctrl+F)")
+        self.more_btn = button("More ▾", self.show_tools, "link", "Conversation tools")
+        self.timer_label = label("", "small")
+        self.timer_label.hide()
         self.title = label("", "brand")
         self.current_activity = label("●  In progress", "activeChat")
         self.current_activity.hide()
@@ -350,7 +398,8 @@ class ChatPage(QWidget):
                             "View chat billing options and change paid access for this folder")
         self.focus = button("Focus", self.toggle_focus, "link", "Expand the conversation or restore project controls")
         self.focus.setCheckable(True)
-        right.addLayout(row(self.current_activity, (self.title, 1), self.project_tag, self.older, self.copy_reply, self.reload, self.focus))
+        right.addLayout(row(self.toggle_list, self.current_activity, (self.title, 1), self.project_tag,
+                            self.older, self.copy_reply, self.reload, self.find_btn, self.focus, self.more_btn, gap=6))
         self.project = Combo("Project")
         self.project.currentIndexChanged.connect(self.choose_project)
         self.project_label = label("Project", "subhead")
@@ -384,9 +433,13 @@ class ChatPage(QWidget):
         self.log.setOpenExternalLinks(False)
         self.log.setAcceptDrops(False)
         self.log.anchorClicked.connect(self.visit)
+        self.log.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.log.customContextMenuRequested.connect(lambda pos: message_tools.message_menu(self, pos))
         self.log.setAccessibleName("Conversation with Codex")
         self.log.setMinimumHeight(75)
         self.log.document().setDocumentMargin(14)
+        self.find = FindMessages(self)
+        right.addWidget(self.find)
         right.addWidget(self.log, 1)
         self.status = label("", "muted")
         self.restore = button("Restore draft", self.restore_draft, "link")
@@ -395,24 +448,34 @@ class ChatPage(QWidget):
         self.queue_link = button("Queue settings", lambda: self.home.dialog(QueueComparison), "link",
                                  "Compare with a linked task and copy its options to this message")
         self.queue_link.hide()
-        right.addLayout(row((self.status, 1), self.queue_link, self.revoke, self.restore))
+        self.status_row = row((self.status, 1), self.timer_label, self.queue_link, self.revoke, self.restore)
+        right.addLayout(self.status_row)
         self.mode = Combo("Chat mode", MODES, "assistant")
         self.mode.setMinimumWidth(153)
         self.mode.setMaximumWidth(202)
         self.attach = button("+ Attach", self.review_files, "compact", "Attach files, documents or screenshots")
         self.memory = button("Memory", lambda: home.dialog(Notebook), "compact")
+        self.proposed_note = ""
+        self.remember = button("Remember?", self.review_memory, "link",
+                               "Review a memory suggestion before saving it locally")
+        self.remember.hide()
+        self.mention = button("@", self.open_mentions, "compact", "Mention project context (Ctrl+Space)")
         self.images = button("Images", self.image_dialog, "compact", "Create or edit an image with the paid API")
         self.voice = button("Voice", self.voice_dialog, "compact", "Record, transcribe and listen to replies")
         self.silence = button("Stop audio", lambda: self.speaker.stop(False), "link")
-        right.addLayout(row((self.mode, 1), self.attach, self.memory, self.images, self.voice, self.silence, 1, gap=6))
+        right.addLayout(row((self.mode, 1), self.attach, self.mention, self.memory, self.remember,
+                            self.images, self.voice, self.silence, 1, gap=5))
         self.prompt = Prompt()
         self.prompt.dropped.connect(self.drop_files)
         self.prompt.setAccessibleName("Direct message to Codex")
         self.prompt.setMaximumHeight(112)
         self.prompt.setMinimumHeight(66)
         self.prompt.installEventFilter(self)
+        from context_ui import MentionCompletion
+        self.completion = MentionCompletion(self)
         self.chats.installEventFilter(self)
         self.prompt.textChanged.connect(self.enable_send)
+        self.prompt.textChanged.connect(self.draft_changed)
         right.addWidget(self.prompt)
         self.model_note = label("", "muted")
         self.model_note.hide()
@@ -435,13 +498,205 @@ class ChatPage(QWidget):
         self.reply_timer = QTimer(self)
         self.reply_timer.setInterval(125)
         self.reply_timer.timeout.connect(self.follow_reply)
+        shortcut(self, "Ctrl+B", self.toggle_sidebar)
+        shortcut(self, "Ctrl+Shift+F", self.focus.click)
+        shortcut(self, "Ctrl+F", self.find.begin)
+        shortcut(self, "Ctrl+Space", self.open_mentions)
+        self.save_layout = QTimer(self)
+        self.save_layout.setSingleShot(True)
+        self.save_layout.timeout.connect(self.store_layout)
+        width = self.ws.settings.get("chatListWidth")
+        self.side_width = max(228, min(475, width)) if type(width) is int else 276
+        self.list_hidden = self.ws.settings.get("chatListHidden") is True
+        self.sidebar()
+        from live_ui import LiveTools
+        self.live_tools = LiveTools(self)
+        self.status_row.addWidget(self.live_tools.button)
+        self.content.installEventFilter(self)
+
+    def fit_header(self):
+        # The transcript can be quite narrow next to an output, or on a
+        # scaled screen. Prefer the title and the active task to a duplicate
+        # project link. Keep all actions accessible from the same window.
+        width = self.content.width()
+        small = width < 755
+        self.older.setText("Older" if small else "Older messages")
+        self.copy_reply.setText("Copy" if small else "Copy reply")
+        self.reload.setText("Reload" if small else "Reload chat")
+        self.current_activity.setText("● Live" if small else "●  In progress")
+        buttons = (self.toggle_list, self.current_activity, self.older, self.copy_reply,
+                   self.reload, self.find_btn, self.focus, self.more_btn)
+        occupied = sum(w.sizeHint().width() + 6 for w in buttons if not w.isHidden())
+        self.project_tag.setVisible(width - occupied >= self.project_tag.sizeHint().width() + 135)
+        # Voice and Images can move to More when extra actions compete for
+        # space. Leave the Stop audio button next to the prompt while reading.
+        space = width - sum(w.sizeHint().width() + 5 for w in
+                            (self.attach, self.mention, self.memory, self.remember, self.silence)
+                            if not w.isHidden()) - self.mode.minimumWidth()
+        self.voice.setVisible(space >= self.voice.sizeHint().width() + 5)
+        self.images.setVisible(space >= self.voice.sizeHint().width() + self.images.sizeHint().width() + 10)
+
+    def save_width(self, pos, index):
+        self.side_width = max(228, min(475, self.split.sizes()[0]))
+        self.save_layout.start(350)
+
+    def store_layout(self):
+        with self.ws.lock:
+            if self.ws.closing or self.ws.account_changed:
+                return
+            self.ws.settings.update(chatListHidden=self.list_hidden, chatListWidth=self.side_width)
+            try:
+                self.ws.save()
+            except OSError:
+                self.home.note("Could not save the chat list layout.")
+
+    def toggle_sidebar(self):
+        if self.preview_open():
+            self.output_pane.close_pane()
+            if not self.side.isHidden():
+                return
+        if self.focus.isChecked():
+            self.focus.click()
+            self.list_hidden = False
+        else:
+            self.list_hidden = not self.list_hidden
+        self.sidebar()
+        self.store_layout()
+
+    def preview_open(self):
+        return hasattr(self, "output_pane") and not self.output_pane.isHidden()
+
+    def sidebar(self):
+        hidden = self.focus.isChecked() or self.list_hidden or self.preview_open()
+        self.side.setVisible(not hidden)
+        if not hidden:
+            self.split.setSizes([self.side_width, max(1, self.width() - self.side_width - 10)])
+        self.update_sidebar_label()
+
+    def update_sidebar_label(self):
+        unread = len(self.read_state.unread)
+        self.toggle_list.setText(("▶ Chats" if self.side.isHidden() else "◀ Chats") +
+                                 (f" ({unread})" if unread else ""))
+
+    def show_tools(self):
+        menu = QMenu(self)
+        self.live_tools.populate(menu)
+        if not menu.isEmpty():
+            menu.addSeparator()
+        menu.addAction("New chat", self.new_chat).setEnabled(self.new.isEnabled())
+        if self.project_tag.isHidden() and self.project_tag.isEnabled():
+            menu.addAction("Open project", self.open_project)
+        menu.addAction("Find in conversation", self.find.begin)
+        menu.addAction("Jump to latest", self.log.latest)
+        menu.addAction("Ask in side chat…", self.open_side)
+        menu.addAction("Bookmarks…", lambda: self.home.dialog(message_tools.Bookmarks))
+        ready = bool(self.ws.chat.messages and not (self.ws.chat.busy or self.ws.chat.loading))
+        menu.addAction("Continue in a new chat…", self.handover).setEnabled(ready and bool(self.ws.chat.thread))
+        menu.addAction("Review latest plan…", self.review_plan).setEnabled(ready and any(
+            role == "Codex" for role, _ in self.ws.chat.messages))
+        menu.addAction("Preview local file…", self.open_output)
+        if self.images.isHidden():
+            menu.addAction("Images…", self.image_dialog).setEnabled(self.images.isEnabled())
+        if self.voice.isHidden():
+            menu.addAction("Voice…", self.voice_dialog).setEnabled(self.voice.isEnabled())
+        menu.addAction("Manage skills…", self.open_skills)
+        menu.addAction("Research reports…", self.open_reports)
+        menu.addSeparator()
+        menu.addAction("Manage this chat…", self.show_menu).setEnabled(self.organize.isEnabled())
+        menu.addAction("Discard draft", self.discard_draft).setEnabled(bool(self.prompt.toPlainText() or self.files))
+        menu.addAction("Undo last action", self.undo_action).setEnabled(bool(self.undo.history))
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(self.more_btn.mapToGlobal(self.more_btn.rect().bottomLeft()))
+
+    def open_side(self):
+        from side_chat import open_side
+        open_side(self)
+
+    def open_reports(self, text=""):
+        from research_ui import open_reports
+        open_reports(self.home, text)
+
+    def open_skills(self):
+        from context_ui import Skills
+        self.home.dialog(Skills)
+
+    def open_mentions(self):
+        if not self.ws.chat.busy and not self.reading_files:
+            from context_ui import Mentions
+            self.home.dialog(Mentions)
+
+    def open_output(self):
+        from outputs_ui import choose_output
+        self.home.go(3)
+        choose_output(self)
+
+    def handover(self):
+        self.home.dialog(message_tools.ReviewText, "handover", message_tools.make_handover(self))
+
+    def review_plan(self):
+        reply = next((t for role, t in reversed(self.ws.chat.messages) if role == "Codex"), "")
+        if reply:
+            self.home.dialog(message_tools.ReviewText, "plan", reply)
+
+    def review_memory(self):
+        if self.proposed_note:
+            self.home.dialog(message_tools.Remember, self.proposed_note)
+        self.proposed_note = ""
+        self.remember.hide()
+
+    def draft_changed(self):
+        self.draft_dirty = True
+        self.save_draft_timer.start(350)
+
+    def privacy_changed(self):
+        self.draft_dirty = True
+        self.flush_drafts(force=True)
+
+    def flush_drafts(self, force=False):
+        self.save_draft_timer.stop()
+        if not self.profile or self.ws.closing or self.ws.account_changed or self.ws.deleting:
+            return
+        try:
+            self.read_state.flush()
+            if self.draft_dirty and (force or self.ws.settings.get("persistDrafts")):
+                saved = self.drafts.copy()
+                saved[self.last_draft] = self.prompt.toPlainText()
+                chat_state.write_drafts(self.ws, self.profile, saved)
+            self.draft_dirty = False
+        except (ValueError, OSError) as exc:
+            self.home.note(str(exc) if isinstance(exc, ValueError) else "Could not save local drafts.")
+
+    def discard_draft(self):
+        self.undo.draft()
+        self.files = []
+        self.files_changed()
+        self.prompt.clear()
+        self.drafts.pop(self.last_draft, None)
+        self.flush_drafts()
+
+    def undo_action(self):
+        try:
+            self.undo.apply()
+        except (OSError, ValueError) as exc:
+            self.home.note(str(exc))
+
+    def close_session(self):
+        if hasattr(self, "output_pane"):
+            self.output_pane.close_pane()
+        self.flush_drafts()
+        if self.save_layout.isActive():
+            self.save_layout.stop()
+            self.store_layout()
 
     def showEvent(self, event):
         super().showEvent(event)
+        self.sidebar()
+        self.index_key = None
         self.reply_timer.start()
 
     def hideEvent(self, event):
         self.reply_timer.stop()
+        self.flush_drafts()
         with self.ws.lock:
             self.ws.chat.stop_following()
         super().hideEvent(event)
@@ -460,6 +715,11 @@ class ChatPage(QWidget):
 
     def visit(self, url):
         value = url.toString()
+        reference = decode_link(value)
+        if reference:
+            from context_ui import FileViewer
+            self.home.dialog(FileViewer, *reference)
+            return
         if web_url(value) and url.isValid() and message(self, "Open this source in your browser?", value, "Open link"):
             if not QDesktopServices.openUrl(url):
                 self.home.note("Could not open the link in your browser.")
@@ -472,6 +732,7 @@ class ChatPage(QWidget):
 
     def toggle_focus(self):
         focused = self.focus.isChecked()
+        self.sidebar()
         self.focus.setText("Show details" if focused else "Focus")
         for widget in (self.home.metrics, self.project_label, self.project, self.folder_label,
                        self.folder, self.browse, self.rules,self.web):
@@ -585,11 +846,20 @@ class ChatPage(QWidget):
         self.select(project="", origin=snapshot)
 
     def eventFilter(self, target, event):
-        if (target is self.chats and event.type() == QEvent.Type.KeyPress
-                and event.key() == Qt.Key.Key_Delete and not event.modifiers()):
-            if not event.isAutoRepeat() and self.delete_btn.isEnabled():
-                self.delete_chat()
-            return True
+        if target is self.content and event.type() == QEvent.Type.Resize:
+            self.fit_header()
+        if target is self.chats and event.type() == QEvent.Type.KeyPress and not event.modifiers():
+            key = event.key()
+            if key == Qt.Key.Key_Delete:
+                if not event.isAutoRepeat() and self.delete_btn.isEnabled():
+                    self.delete_chat()
+                return True
+            item = self.chats.currentItem()
+            if item and item.data(PROJECT_GROUP) and key in (
+                    Qt.Key.Key_Right, Qt.Key.Key_Left, Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                if not event.isAutoRepeat():
+                    self.toggle_group(item, {Qt.Key.Key_Right: True, Qt.Key.Key_Left: False}.get(key))
+                return True
         if target is self.prompt and event.type() == QEvent.Type.KeyPress and event.key() in (
                 Qt.Key.Key_Return, Qt.Key.Key_Enter) and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             if not event.isAutoRepeat() and self.send.isEnabled():
@@ -678,16 +948,41 @@ class ChatPage(QWidget):
 
     def delete_chat(self):
         selected = self.chats.currentItem()
-        if selected and selected.data(USER) == self.home.state["chat"]["thread"]:
+        if selected and selected.data(USER) and selected.data(USER) == self.home.state["chat"]["thread"]:
             self.home.delete_chat(next((t for t in self.rows if t["id"] == selected.data(USER)), None))
 
+    def chat_actions(self):
+        item = self.chats.currentItem()
+        chat = self.home.state["chat"]
+        available = bool(chat["thread"] and not chat["busy"])
+        self.delete_btn.setEnabled(bool(available and item and item.data(USER) == chat["thread"]))
+        self.organize.setEnabled(available and not (item and item.data(PROJECT_GROUP))
+                                 and any(t["id"] == chat["thread"] for t in self.rows))
+
+    def toggle_group(self, item, expand=None):
+        key = item.data(PROJECT_GROUP)
+        if not key:
+            return
+        if expand is None:
+            expand = key not in self.expanded_groups
+        if expand:
+            self.expanded_groups.add(key)
+        else:
+            self.expanded_groups.discard(key)
+        self.populate()
+
     def pick_thread(self, item, previous):
+        self.chat_actions()
         if not item:
             return
         key = item.data(USER)
         if not key:
             return
-        if key in self.other_chats:
+        if key in self.draft_rows:
+            draft = self.draft_rows[key]
+            if draft != self.last_draft:
+                self.select(folder=draft[1], project=draft[2])
+        elif key in self.other_chats:
             self.open_other_chat(key)
         elif key != self.home.state["chat"]["thread"]:
             self.select(thread=key)
@@ -744,8 +1039,10 @@ class ChatPage(QWidget):
                         "Its original working folder and billing rule stay unchanged. Only the local "
                         "folder link is added. Other profiles, messages and permissions stay separate.\n\n"
                         + folder, "Track and assign"):
-                    self.home.change("track_chat_folder", thread=chat["thread"], chatId=chat["id"],
-                                     folder=folder, source=source)
+                    before = self.undo.assignment(self.profile, chat["thread"])
+                    if self.home.change("track_chat_folder", thread=chat["thread"], chatId=chat["id"],
+                                        folder=folder, source=source):
+                        self.undo.moved_chat(self.profile, chat["thread"], before)
                 self.home.refresh()
                 return
             # Relabel in place so history, the draft and the chat's real folder stay intact.
@@ -806,7 +1103,8 @@ class ChatPage(QWidget):
         rule = project_rule(state["settings"], chat["profile"], chat["folder"]) if job else None
         follows = bool(job and chat_allowance(effective, rule) != "api_only")
         custom = self.thread_models.get(key)
-        choice = custom or (task_selection(effective) if follows else dict(model="", effort=""))
+        default = state["settings"].get("defaultChatModel", {}).get(chat["profile"]) if not linked else None
+        choice = custom or (task_selection(effective) if follows else default or dict(model="", effort=""))
         initial = choice if changed or choice != self.picker.value() else None
         self.picker.refresh(state, current, initial)
         self.inherited = job["id"] if follows and not custom else None
@@ -865,6 +1163,7 @@ class ChatPage(QWidget):
         self.show_payment()
 
     def assign_thread_project(self, thread, project_id):
+        previous = self.undo.assignment(self.profile, thread)
         try:
             self.ws.change(dict(op="thread_project", thread=thread, profile=self.profile, project=project_id))
         except (ValueError, OSError) as exc:
@@ -873,8 +1172,9 @@ class ChatPage(QWidget):
             self.home.note(str(exc))
             return False
         self.home.refresh()
+        self.undo.moved_chat(self.profile, thread, previous)
         if not self.share_change(thread, "projectId"):
-            self.home.note("Chat assignment saved in Custom Codex. Folder and allowance unchanged.")
+            self.home.note("Local assignment saved · Folder and allowance unchanged · Tools → Undo last action")
         return True
 
     def share_change(self, thread, field):
@@ -887,12 +1187,20 @@ class ChatPage(QWidget):
             self.home.note(status)
 
     def show_menu(self):
+        if not self.organize.isEnabled():
+            return
         thread = self.ws.chat.thread
         self.chat_options(thread, self.organize.mapToGlobal(self.organize.rect().bottomLeft()))
 
     def chat_menu(self, pos):
         item = self.chats.itemAt(pos)
-        if item:
+        if item and item.data(USER):
+            if item.data(USER) in self.draft_rows:
+                key = self.draft_rows[item.data(USER)]
+                self.pick_thread(item, None)
+                if key == self.last_draft:
+                    self.prompt.setFocus()
+                return
             if item.data(USER) in self.other_chats:
                 self.open_other_chat(item.data(USER))
                 return
@@ -900,15 +1208,22 @@ class ChatPage(QWidget):
 
     def update_metadata(self, thread, **values):
         try:
+            previous = bool(meta(self.ws.settings, self.profile, thread).get("archived"))
             organize(self.ws, self.profile, thread, **values)
+            if "archived" in values and values["archived"] != previous:
+                self.undo.archived(self.profile, thread, values["archived"])
             self.home.refresh()
         except (OSError, ValueError) as exc:
             self.home.note(str(exc))
 
-    def queue_chat(self, item):
-        existing = next((j for j in self.home.state["jobs"] if j["profile"] == self.profile and
-                         j["thread"] == item["id"] and j["state"] not in ("Done", "Failed")), None)
-        if existing:
+    def queue_task(self, item):
+        return max((j for j in self.home.state["jobs"] if j["profile"] == self.profile
+                    and j["thread"] == item["id"] and j["folder"] == item.get("cwd")),
+                   key=chat_state.task_order, default=None)
+
+    def queue_chat(self, item, *, new=False):
+        existing = self.queue_task(item)
+        if existing and (not new or existing["state"] not in ("Done", "Failed")):
             self.home.go(1)
             self.home.queue.select_job(existing["id"])
         else:
@@ -921,11 +1236,13 @@ class ChatPage(QWidget):
         item = meta(self.ws.settings, self.profile, thread)
         menu = QMenu(self)
         menu.addAction("Open chat", lambda: self.select(thread=thread))
-        queued = any(j["profile"] == self.profile and j["thread"] == thread and
-                     j["state"] not in ("Done", "Failed") for j in self.home.state["jobs"])
-        task = menu.addAction("Open in queue" if queued else "Queue a task…", lambda: self.queue_chat(current))
-        task.setEnabled(queued or bool(current.get("cwd") and not current.get("archived") and
-                                     not (self.ws.chat.busy and self.ws.chat.thread == thread)))
+        queued = self.queue_task(current)
+        if queued:
+            menu.addAction("Open in queue", lambda: self.queue_chat(current))
+        if not queued or queued["state"] in ("Done", "Failed"):
+            task = menu.addAction("Queue a task…", lambda: self.queue_chat(current, new=True))
+            task.setEnabled(bool(current.get("cwd") and not current.get("archived") and
+                                 not (self.ws.chat.busy and self.ws.chat.thread == thread)))
         menu.addAction("Rename or organize…", lambda: self.home.dialog(ChatLabel, current))
         menu.addAction("Unpin" if item.get("pinned") else "Pin",
                        lambda: self.update_metadata(thread, pinned=not item.get("pinned")))
@@ -954,24 +1271,69 @@ class ChatPage(QWidget):
     def show_active(self):
         self.search.clear()
         self.filter.select("all" if self.filter.currentData() == "running" else "running")
-        self.chats.scrollToTop()
+        if self.filter.currentData() == "running":
+            self.chats.scrollToTop()
+
+    def project_header(self, owner, project, entries):
+        # Scope expansion to the actual chat owner as well as the dashboard
+        # project. A linked project may contain chats from several profiles.
+        key = chat_state.key_id(owner, project["key"])
+        expanded = key in self.expanded_groups
+        active = sum(bool(item.data(IN_PROGRESS)) for item, _, _ in entries)
+        unread = sum(unseen for _, _, unseen in entries)
+        title = self.group_titles.get(project["key"], project["name"])
+        if owner != self.profile or project["profile"] != owner:
+            title += "  ·  " + owner
+        counts = [f"{len(entries)} chats"]
+        if active:
+            counts.append(f"{active} active")
+        if unread:
+            counts.append(f"{unread} unread")
+        detail = " · ".join(counts)
+        head = QListWidgetItem(("▼  " if expanded else "▶  ") + title + "\n" + detail)
+        head.setData(PROJECT_GROUP, key)
+        head.setData(IN_PROGRESS, bool(active) and not expanded)
+        head.setSizeHint(QSize(1, 55))
+        state = "Expanded" if expanded else "Collapsed"
+        head.setData(Qt.ItemDataRole.AccessibleTextRole, f"{title} · {state} · {detail}")
+        action = "Collapse" if expanded else "Expand"
+        head.setToolTip(f"{title}\n{detail}\n{action} with a tap, Space or Enter")
+        return head, expanded
 
     def populate(self, *_):
         needle = self.search.text().strip().casefold()
         chat = self.home.state["chat"]
+        identity = self.profile, chat["id"], chat["thread"]
+        changed_chat = identity != self.inbox_chat
+        previous = self.chats.currentItem()
+        focused = previous.data(PROJECT_GROUP) if previous and not changed_chat else None
+        self.inbox_chat = identity
         pos = self.chats.verticalScrollBar().value()
         self.chats.blockSignals(True)
         self.chats.clear()
         scratch = self.ws.scratch()
         prefs = library(self.ws.settings, self.profile).get("chats", {})
         group = self.filter.currentData()
+        filtered = bool(needle or group != "all")
         all_chats = [*self.rows, *self.other_chats.values(), *self.starting]
+        drafts = dict.fromkeys([*self.drafts, *self.file_drafts])
+        if self.files or self.prompt.toPlainText():
+            drafts[self.last_draft] = None
+        self.draft_rows = {}
+        if (self.ws.settings.get("persistDrafts") or group == "drafts") and group in ("all", "drafts"):
+            for key in drafts:
+                if isinstance(key, tuple) and len(key) == 3 and key[0] == "new":
+                    _, folder, project = key
+                    name = self.project_rows.get(project, {}).get("name") or Path(folder).name or "General chat"
+                    handle = "@new/" + chat_state.key_id(self.profile, key)
+                    self.draft_rows[handle] = key
+                    all_chats.append(dict(id=handle, title="New chat · " + name, cwd=folder, project=project))
         def live(t):
             return t.get("starting") or (t.get("profile", self.profile), t["id"]) in self.running_threads
 
         def sort_key(t):
             info = meta(self.ws.settings, t.get("profile", self.profile), t["id"])
-            return not live(t), not info.get("pinned"), -t.get("updated", 0)
+            return not live(t), not info.get("pinned"), t["id"] not in self.draft_rows, -t.get("updated", 0)
 
         running = sum(bool(live(t)) for t in all_chats)
         self.active_count.setText("All chats" if group == "running" else "● " + str(running))
@@ -980,12 +1342,17 @@ class ChatPage(QWidget):
                                            f"Show {running} chats in progress")
         self.active_count.setToolTip("Return to inbox" if group == "running" else
                                      f"Show all {running} conversations in progress")
+        sections = {}
         for t in sorted(all_chats, key=sort_key):
             other = t.get("otherKey")
             info = meta(self.ws.settings, t["profile"], t["id"]) if other else prefs.get(t["id"], {})
             collection = info.get("collection", "")
             active = bool(live(t))
-            if group == "running":
+            is_draft = not other and (t["id"] in drafts or t["id"] in self.draft_rows)
+            if group == "drafts":
+                if not is_draft:
+                    continue
+            elif group == "running":
                 if not active:
                     continue
             elif (bool(info.get("archived")) != (group == "archived") or
@@ -1005,8 +1372,21 @@ class ChatPage(QWidget):
             desc = (collection + "  ·  " if collection else "") + desc
             if other:
                 desc = t["profile"] + "  ·  " + desc
+            owner, ident = t.get("profile", self.profile), t["id"]
+            status = self.status_by_thread.get((owner, ident), "")
+            unread = not active and (owner, ident) in self.read_state.unread
             if active:
-                desc = "●  In progress   ·   " + (t.get("starting") or desc)
+                detail = status if status in ("Approval needed", "Question") else t.get("starting") or desc
+                desc = "●  In progress   ·   " + detail
+            else:
+                if status:
+                    desc = status + "   ·   " + desc
+                elif t.get("turn") == "completed":
+                    desc = "Completed   ·   " + desc
+                if unread:
+                    desc = "●  Unread   ·   " + desc
+            if is_draft:
+                desc = "Draft   ·   " + desc
             entry = QListWidgetItem(("★  " if info.get("pinned") else "") + title + "\n" + desc)
             if active:
                 font = entry.font()
@@ -1020,15 +1400,49 @@ class ChatPage(QWidget):
                 entry.setData(USER, other or t["id"])
             entry.setSizeHint(QSize(1, 55))
             entry.setToolTip("\n".join(x for x in [title, "In progress" if active else "", collection,
-                             t.get("starting") or project_name, path, now_text(t.get("updated"))] if x))
-            self.chats.addItem(entry)
-            if not t.get("starting") and not other and t["id"] == chat["thread"]:
-                self.chats.setCurrentItem(entry)
+                             status, t.get("starting") or project_name, path, now_text(t.get("updated"))] if x))
+            current = not t.get("starting") and not other and (
+                t["id"] == chat["thread"] or self.draft_rows.get(t["id"]) == self.last_draft)
+            groupable = project and not (info.get("pinned") or is_draft or t.get("starting"))
+            if changed_chat and current and groupable:
+                # Opening a result, queue link or project should reveal the
+                # child once. Later progress refreshes must respect a collapse.
+                self.expanded_groups.add(chat_state.key_id(owner, project["key"]))
+            # Filter first. Search and collection views always show individual
+            # matches. Pinned chats, drafts and unsaved starts stay within reach.
+            if not filtered and groupable:
+                section = owner, t["project"]
+            else:
+                section = None, len(sections)
+            sections.setdefault(section, []).append((entry, current, unread))
+
+        selected = focused_header = None
+        for (owner, pid), entries in sections.items():
+            if len(entries) > 1:
+                head, expanded = self.project_header(owner, self.displayed_project(pid), entries)
+                self.chats.addItem(head)
+                if focused == head.data(PROJECT_GROUP):
+                    focused_header = head
+                if not expanded:
+                    if any(current for _, current, _ in entries):
+                        selected = head
+                    continue
+            for item, current, _ in entries:
+                if len(entries) > 1:
+                    item.setText("    " + item.text().replace("\n", "\n    "))
+                self.chats.addItem(item)
+                if current:
+                    selected = item
+        if focused_header or selected:
+            self.chats.setCurrentItem(focused_header or selected)
         self.chats.verticalScrollBar().setValue(0 if group == "running" else pos)
+        if selected and (changed_chat or (self.inbox_filtered and not filtered)):
+            self.chats.scrollToItem(selected)
+        self.inbox_filtered = filtered
         self.chats.blockSignals(False)
-        count = self.chats.count()
+        count = sum(len(entries) for entries in sections.values())
         clipped(self.count, str(count) + (" chat" if count == 1 else " chats"), self.profile)
-        self.delete_btn.setEnabled(bool(self.chats.currentItem()) and not chat["busy"])
+        self.chat_actions()
 
     def enable_send(self):
         chat = self.home.state["chat"]
@@ -1036,6 +1450,8 @@ class ChatPage(QWidget):
                    and bool(self.prompt.toPlainText().strip()) and not self.ws.active and not self.reading_files
                    and not self.ws.media)
         self.send.setEnabled(enabled)
+        if hasattr(self, "live_tools"):
+            self.live_tools.enable_send()
 
     def forget_payment(self):
         with self.ws.lock:
@@ -1096,6 +1512,8 @@ class ChatPage(QWidget):
         clipped(self.status, note)
 
     def submit(self):
+        if self.live_tools.submit():
+            return
         text = self.prompt.toPlainText().strip()
         if not text:
             return
@@ -1106,6 +1524,8 @@ class ChatPage(QWidget):
         except (ValueError, OSError) as exc:
             self.home.note(str(exc))
             return
+        if self.ws.settings.get("suggestMemory", True):
+            self.proposed_note = message_tools.suggestion(text)
         self.checks.reset()
         self.paid_once = self.payment.currentData() == "api"
         self.submitted = self.ident, self.files
@@ -1127,6 +1547,8 @@ class ChatPage(QWidget):
             self.prompt.setFocus()
 
     def stop_reply(self):
+        if self.live_tools.stop_reply():
+            return
         self.ws.stop_message()
         self.home.refresh()
 
@@ -1136,23 +1558,48 @@ class ChatPage(QWidget):
 
     def transcript(self, chat):
         from appearance import light, markup
-        snapshot = (chat["id"], chat["messages"], chat["live"], chat["busy"], chat["loading"], light(), chat.get("olderPage"))
+        mode = self.ws.settings.get("chatTimestamps", "off")
+        clock = (mode, int(time.time() // 60) if mode == "relative" else None)
+        times = chat.get("times", [])
+        snapshot = (chat["id"], chat["messages"], chat["live"], chat["busy"], chat["loading"],
+                    light(), chat.get("olderPage"), clock, times if mode != "off" else None)
         if snapshot == self.last:
             return
+        if (self.last and chat["messages"] and self.last[:4] == snapshot[:4]
+                and self.last[5] == snapshot[5] and self.last[7:] == snapshot[7:]):
+            # A loading flag alone does not warrant resetting a laid-out document.
+            self.last = snapshot
+            self.find.transcript_changed(chat)
+            return
         scroll = self.log.verticalScrollBar()
-        distance = scroll.maximum() - scroll.value()
-        follow = not self.last or self.last[0] != chat["id"] or distance < 16
+        opening = not self.last or self.last[0] != chat["id"]
+        loaded = not opening and self.last[4] and not self.last[6] and not self.last[1] and not chat["loading"]
+        follow = opening or loaded or self.log.at_bottom() or self.log.tail.isActive()
+        if opening:
+            self.find.finish()
         old = self.log.textCursor()
         selected = old.anchor(), old.position()
         keep_selection = old.hasSelection() and self.last and self.last[0] == chat["id"]
         before = scroll.value()
-        prepending = self.last and self.last[0] == chat["id"] and self.last[6] and not chat["loading"]
+        prepending = not opening and self.last[6] and not chat["loading"] and len(chat["messages"]) > len(self.last[1])
+        if prepending and before == 0:
+            follow = False
+        if prepending:
+            anchor = self.log.cursorForPosition(self.log.viewport().rect().topLeft())
+            old_y = self.log.cursorRect(anchor).y()
+            old_pos = anchor.position()
+            old_size = self.log.document().characterCount()
+        if not follow and not prepending and self.last[1:3] != snapshot[1:3]:
+            self.log.unread = True
+        self.log.updating = True
         # Keep the existing document when only the live tail changed. Rebuilding
         # all loaded pages on every text chunk makes long chats lag and jump.
         streaming = bool(self.last and chat["live"] and self.last[2] and self.last[:2] == snapshot[:2]
-                         and self.last[5] == snapshot[5] and self.live_anchor is not None)
+                         and self.last[5] == snapshot[5] and self.last[7:] == snapshot[7:]
+                         and self.live_anchor is not None)
         self.last = snapshot
-        parts = [] if streaming else [render(role, text) for role, text in chat["messages"]]
+        parts = [] if streaming else [render(role, text, timestamp(times[i] if i < len(times) else None, mode))
+                                      for i, (role, text) in enumerate(chat["messages"])]
         if not parts and not chat["live"]:
             if chat["loading"] or chat["busy"]:
                 parts.append('<p style="color:#a4b8cb">Connecting to Codex…</p>')
@@ -1180,18 +1627,36 @@ class ChatPage(QWidget):
                 cursor.insertBlock(separator, QTextCharFormat())
             cursor.insertHtml(markup(render("Codex", chat["live"])))
             cursor.endEditBlock()
-        if keep_selection and not prepending:
+        if prepending:
+            offset = self.log.document().characterCount() - old_size
+            selected = (selected[0] + offset, selected[1] + offset)
+            anchor = QTextCursor(self.log.document())
+            anchor.setPosition(max(0, old_pos + offset))
+            before = scroll.value() + self.log.cursorRect(anchor).y() - old_y
+        if keep_selection:
             cur = self.log.textCursor()
             end = self.log.document().characterCount() - 1
             cur.setPosition(min(selected[0], end))
             cur.setPosition(min(selected[1], end), QTextCursor.MoveMode.KeepAnchor)
             self.log.setTextCursor(cur)
-        scroll.setValue(scroll.maximum() if follow else scroll.maximum() - distance if prepending else before)
+        self.log.index_messages([r for r, _ in chat["messages"]] + (["Codex"] if chat["live"] else []),
+                                streaming=streaming, live_anchor=self.live_anchor)
+        if not streaming:
+            self.log.document().documentLayout().documentSize()
+        self.log.updating = False
+        if follow:
+            self.log.latest()
+        else:
+            self.log.cancel_follow()
+            scroll.setValue(before)
+            self.log.show_jump()
+        self.find.transcript_changed(chat)
 
     def refresh(self, state, projects):
         chat = state["chat"]
         profile = state["settings"]["profile"]
         if self.profile != profile:
+            self.flush_drafts()
             if self.profile and self.profile in state["catalog"]:
                 previous = self.last_draft
                 if self.prompt.toPlainText():
@@ -1200,7 +1665,10 @@ class ChatPage(QWidget):
                     self.file_drafts[previous] = self.files
                 self.profile_drafts[self.profile] = self.drafts, self.file_drafts
             self.profile = profile
-            self.drafts, self.file_drafts = self.profile_drafts.pop(profile, ({}, {}))
+            if profile in self.profile_drafts:
+                self.drafts, self.file_drafts = self.profile_drafts.pop(profile)
+            else:
+                self.drafts, self.file_drafts = chat_state.load_drafts(self.ws, profile), {}
             current = chat["thread"] or draft_key(chat["folder"], chat["project"], self.ws.chat.origin)
             self.files, self.submitted = self.file_drafts.pop(current, []), None
             self.prompt.setPlainText(self.drafts.pop(current, ""))
@@ -1212,7 +1680,11 @@ class ChatPage(QWidget):
         only = rule["fallback"] == "api_only"
         new_chat = self.ident != chat["id"]
         if new_chat:
+            self.completion.popup.popup().hide()
+            if hasattr(self, "output_pane"):
+                self.output_pane.close_pane()
             self.inherited = None
+            self.proposed_note = ""
             self.checks.reset()
             self.speaker.stop()
             self.mode.fill(MODES, self.default_mode())
@@ -1239,7 +1711,15 @@ class ChatPage(QWidget):
                                         if t.get("active") and not t.get("archived"))
         if (chat["busy"] or chat.get("following")) and chat["thread"]:
             self.running_threads.add((profile, chat["thread"]))
+        self.status_by_thread = chat_state.thread_statuses(state["jobs"])
+        if chat["thread"] and any(a.get("jobId") == chat["id"] for a in state["approvals"]):
+            self.status_by_thread[profile, chat["thread"]] = "Approval needed"
+        for pair in state.get("pendingQuestions", []):
+            self.status_by_thread[tuple(pair)] = "Question"
         key = (profile, state["revision"], chat["id"], chat["thread"], chat["folder"], chat.get("project"),
+               bool(self.files), tuple(self.drafts), tuple(self.file_drafts), state["settings"].get("persistDrafts"),
+               self.isVisible() and self.log.at_bottom() and not self.window().isMinimized(),
+               tuple(self.status_by_thread.items()), bool(self.prompt.toPlainText()), bool(chat["loading"]),
                chat["busy"], tuple((j["id"], j.get("thread"), j["title"]) for j in live_jobs),
                frozenset(self.running_threads), tuple((j["profile"], j["folder"]) for j in state["jobs"]),
                tuple((p["key"], p["name"], tuple(p["folders"])) for p in projects))
@@ -1249,6 +1729,7 @@ class ChatPage(QWidget):
             self.project_roots = project_roots(self.project_rows.values())
             self.other_projects = {"other/" + p["key"]: p for p in projects
                                    if p["profile"] != profile and p["profile"] in state["catalog"] and self.ws.owner}
+            self.group_titles = chat_state.group_titles([*self.project_rows.values(), *self.other_projects.values()])
             members = {(t.get("profile", p["profile"]), t["id"]): k
                        for k, p in [*self.project_rows.items(), *self.other_projects.items()] for t in p["threads"]}
             self.other_chats = {}
@@ -1262,8 +1743,8 @@ class ChatPage(QWidget):
                                                            project=members.get((other, t["id"])))
             # Use the same explicit assignments, unlinks and unique roots as Projects.
             membership = {tid: pid for (owner, tid), pid in members.items() if owner == profile}
-            self.rows = [dict(t, project=membership.get(t["id"], "")) for t in state["threads"]
-                         if t.get("cwd") and not t.get("archived")]
+            saved = {t["id"]: t for t in state["threads"] if t.get("cwd") and not t.get("archived")}
+            self.rows = [dict(t, project=membership.get(ident, "")) for ident, t in saved.items()]
             if chat["thread"] and all(t["id"] != chat["thread"] for t in self.rows):
                 self.rows.insert(0, dict(id=chat["thread"], cwd=chat["folder"], title=chat["title"],
                                          profile=profile, project=chat.get("project", "")))
@@ -1274,10 +1755,16 @@ class ChatPage(QWidget):
             if chat["busy"] and not chat["thread"]:
                 self.starting.append(dict(id="@draft", title=chat["title"] or "New chat",
                                           profile=profile, cwd=chat["folder"], starting="Sending"))
+            current_read = (profile, chat["thread"]) if self.isVisible() and self.log.at_bottom() and not (
+                chat["loading"] or chat["failed"] or self.window().isMinimized()) else None
+            self.read_state.observe([*self.rows, *self.other_chats.values()], profile, current_read)
+            if self.read_state.dirty and not self.save_draft_timer.isActive():
+                self.save_draft_timer.start(600)
+            self.update_sidebar_label()
             prefs = library(state["settings"], profile).get("chats", {})
             groups = sorted({d["collection"] for d in prefs.values() if d.get("collection")}, key=str.casefold)
             self.filter.fill([("all", "Inbox"), ("running", "In progress"),
-                              ("pinned", "Pinned"), ("archived", "Archived"),
+                              ("pinned", "Pinned"), ("drafts", "Drafts"), ("archived", "Archived"),
                               *(("group/" + g, g) for g in groups)], self.filter.currentData())
             current_project = membership.get(chat["thread"], chat.get("project") or "")
             detail = ("Unlink in Custom Codex. The working folder stays the same." if chat["thread"]
@@ -1334,10 +1821,11 @@ class ChatPage(QWidget):
         current = next((t for t in self.rows if t["id"] == chat["thread"]), None)
         busy = chat["busy"]
         self.mode.setEnabled(not busy)
+        self.mention.setEnabled(not busy and not self.reading_files)
+        self.remember.setVisible(bool(self.proposed_note and state["settings"].get("suggestMemory", True)))
         self.attach.setEnabled(not busy and not self.reading_files)
         self.images.setEnabled(not busy and not self.ws.media)
         self.voice.setEnabled(not busy and not self.ws.media)
-        self.organize.setEnabled(bool(current) and not busy)
         self.memory.setEnabled(not busy)
         scope = project_scope(chat["project"], chat["folder"], scratch)
         notes = note_values(state["settings"], profile, scope)
@@ -1350,7 +1838,7 @@ class ChatPage(QWidget):
         self.memory.setToolTip("Included with this message\n" + "\n".join(used) if used else
                                "Save personal preferences and project notes")
         if not busy and self.submitted:
-            if chat["unsent"] and self.ident == self.submitted[0]:
+            if chat["unsent"] and not chat.get("afterReply") and self.ident == self.submitted[0]:
                 self.files = self.submitted[1]
                 self.files_changed()
             elif (self.speaker.enabled and not chat["note"] and chat["messages"]
@@ -1365,7 +1853,7 @@ class ChatPage(QWidget):
         self.rules.setEnabled(not busy and not chat["loading"])
         self.new.setEnabled(not busy)
         self.chats.setEnabled(not busy)
-        self.delete_btn.setEnabled(bool(self.chats.currentItem()) and not busy)
+        self.chat_actions()
         self.project.setEnabled(not busy)
         self.folder.setEnabled(not chat["thread"] and not busy)
         self.browse.setEnabled(self.folder.isEnabled())
@@ -1387,6 +1875,19 @@ class ChatPage(QWidget):
         self.restore.setVisible(bool(chat["unsent"] and self.prompt.toPlainText() != chat["unsent"]))
         info = meta(state["settings"], profile, chat["thread"])
         self.current_activity.setVisible(busy or (profile, chat["thread"]) in self.running_threads)
+        started, ended = chat.get("startedAt"), chat.get("endedAt")
+        running = busy or chat.get("following")
+        timed = state["settings"].get("showTimers", True) and started and (running or ended)
+        self.timer_label.setVisible(bool(timed))
+        if timed:
+            elapsed = max(0, (time.time() if running else ended) - started)
+            waiting = chat.get("waitSeconds")
+            caption = ("Waiting " if chat.get("waiting") else "Elapsed ") if running else "Last reply "
+            self.timer_label.setText(caption + clock_text(elapsed))
+            details = "Started " + stamp(started) + ("" if running else "\nFinished " + stamp(ended))
+            if waiting is not None:
+                details += "\nActive " + clock_text(max(0, elapsed - waiting)) + "  ·  Waiting " + clock_text(waiting)
+            self.timer_label.setToolTip(details)
         clipped(self.title, ("Archived · " if info.get("archived") else "") + info.get("title", chat["title"]))
         target = self.displayed_project(self.project.currentData())
         name = target["name"] if target else "General chat"
@@ -1396,6 +1897,8 @@ class ChatPage(QWidget):
         self.project_tag.setToolTip("Open " + name if target else "No project is assigned to this chat")
         self.project_tag.setAccessibleName(text)
         self.project_tag.setEnabled(bool(target))
+        self.fit_header()
         self.transcript(chat)
         self.show_payment()
         self.enable_send()
+        self.live_tools.refresh(state)

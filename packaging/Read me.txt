@@ -1,8 +1,14 @@
-Custom Codex 3.0.6  |  Desktop preview
+Custom Codex 4.0.0  |  Local development preview
+
+Test in a separate OS account with a disposable project. Keep the
+installed application intact. Opening a separate folder as your usual
+user can still load the same settings, pending queue and account data.
+Check the version in Settings > About. Some test builds reuse native
+launchers whose Windows file properties still show 3.0.6.
 
 Open the app
   • Windows. Extract the complete ZIP, then open Custom Codex.exe.
-  • macOS. Extract the ZIP and move Custom Codex.app into Applications.
+  • macOS. Extract the ZIP and open the separate Custom Codex.app.
   • Linux. Extract the tar.gz, then open the executable named Custom Codex.
 
 Keep the Resources folder with the launcher. No separate Python, Qt or
@@ -10,7 +16,54 @@ Codex installation is needed for the main window. Use your own OS account.
 These are unsigned preview builds. Your OS or administrator may restrict
 opening unsigned software. No administrative access is required by the launcher.
 
-New in 3.0.6
+New in 4.0.0
+  • Use Queue > All tasks > Select tasks. Tap rows or Select block.
+    Queue selected holds work for later, even through a restart.
+    Start selected opens a review for one run per checked task.
+    Start block includes the whole project, even when collapsed.
+    Untick unwanted tasks, including any labelled Outside filter.
+  • In Projects, choose Select queue tasks to pick just the jobs
+    you want. In Roadmap and goals, use Select approved to queue
+    several items at once. Approvals, priorities, dependencies,
+    Max running, folder conflicts and spending limits still apply.
+    Check paid settings before confirming. Enable a paused queue
+    separately. Existing scheduled work can resume when enabled.
+  • Open Chat at the latest reply. Scroll back to read and choose
+    Latest to return. Ctrl+B toggles the chat list. Use Ctrl+F to
+    search, Ctrl+Shift+F for focus and F11 for full screen.
+  • Tap a project heading to see its chats. Existing conversations
+    keep their messages and task links. To share history between new
+    tasks, choose Use one shared chat in the task review. Choose two
+    or more new Codex only tasks in the same project and folder.
+    They run in order with separate limits, approvals and results.
+  • Select a blocked task in Queue to see which check or prerequisite
+    needs attention. Projects shows the overall checklist and holds.
+    Turn finished means the reply ended without separate verification.
+  • Settings (Ctrl+,) has search, Updates, Help & Support and About.
+    Open What's new in About for the local release notes. F1 opens
+    Help & Support. Save bug reports locally after reviewing them.
+    Notifications holds missed alerts. Settings > Chat can keep
+    plain-text drafts on this computer. It starts off.
+  • Use Send now to guide a running local Chat or Queue turn. Check
+    its acknowledgement. The turn menu offers questions, pending
+    messages, steps, activity and context when available. An included
+    follow-up or side question can consume additional allowance. Paid
+    steering asks first. Check uncertain delivery before retrying.
+  • Use Plan for read-only project planning. Review and edit the
+    reply before starting separate work. Type @ to preview context.
+    Right-click a message to quote, save, bookmark or reuse it.
+    Review suggested memories before saving. More opens handovers,
+    side chat, skills, local reports and previews beside Chat.
+  • Choose Projects > Roadmap and goals. Save a proposal, set checks
+    and dependencies, then approve and request Queue work separately.
+    Review evidence before verifying. Teams need a combined token
+    limit. Reported usage can lag. Overlapping folders take turns.
+    Check timers, pause reasons and pending decisions in Queue.
+  • Keep sensitive content out of reports, notes, prompts and exports.
+    These tools save local files. Messages and selected context you
+    send still use your configured Codex or approved API connection.
+
+Earlier in 3.0.6
   • Choose Speed beside Model and Effort in Chat, New task, Task
     settings or the new project wizard. Auto follows Codex and can
     keep the last speed of an existing chat. Choose Standard to turn
@@ -146,7 +199,7 @@ Choose Dark, Light or Follow system. Dark is the default. The app saves
 your choice on this computer, including for its browser controls.
 
 Check a website
-Use the complete 3.0.6 download to get the browser engine. The small
+Use a complete desktop archive to get the browser engine. The small
 signed update cannot install it. On Windows ARM64, preview requires
 Windows 11 with x64 emulation. The browser needs a working sandbox.
 
@@ -273,9 +326,10 @@ One-off API turns, Auto fallback, images, transcription and desktop
 actions still need separate approval.
 
 Stop reply interrupts the current message. Check any partial work.
-Reload the chat if delivery is uncertain. Send direct messages while queue tasks are idle.
-You can read a pending chat here, but sending requires a separate
-conversation. Codex stores chat history. Direct messages stay out of queue Activity.
+Reload the chat if delivery is uncertain. Start independent direct
+messages when queue tasks are idle. While a linked task is running,
+use Send now to steer it or choose an available follow-up in the turn
+menu. Codex stores chat history. Direct messages stay out of queue Activity.
 
 Chat tools
   • Assistant and Research request read-only access. Research requests
@@ -351,9 +405,9 @@ continuation. No project folders, keys or access rules are transferred.
 Forgetting the folder and deleting chats keep existing encrypted copies.
 
 Application updates
-Open Updates in the footer. In 3.0.1 and earlier, use the
-folder containing the signed ZIP to upgrade to 3.0.6. Leave the
-ZIP intact. Use a full download for a runtime change.
+Open Settings > Updates > Application updates. For a local signed
+update, select the folder containing the intact ZIP. Use a full
+download for a runtime change. This preview has no signed update.
 
 In 3.0.2, choose Local folder or GitHub Releases. For GitHub, enter the
 name of a public repository as owner/repository or paste its GitHub URL.

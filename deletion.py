@@ -6,6 +6,7 @@ import threading
 from accounts import matches
 from codex_bridge import Codex, RpcError, turn_still_open
 from inventory import canonical, clean_text, indexed_rows, timestamp
+import roadmap
 
 STALE = "This selection changed. Refresh, review it and try again."
 IN_USE = "This chat is still working or has pending messages. Wait for it to finish and refresh."
@@ -77,6 +78,8 @@ def _guard(ws, target, children=()):
             if any(t.get("active") and t["id"] in ids for t in ws.catalog.get(source, {}).get("threads", [])):
                 raise ValueError(IN_USE)
             linked.extend(j for j in ws.jobs if j["profile"] == source and j.get("thread") in ids)
+    if any(j.get("boardTask") and roadmap.in_batch(ws.settings, j) for j in linked):
+        raise ValueError("Review and finish or close the active batch in Projects → Roadmap first.")
     if any(j['state'] not in ('Done', 'Failed') for j in linked):
         raise ValueError(QUEUED)
     return {j['id'] for j in linked}
@@ -145,6 +148,7 @@ def _forget_project(settings, target):
                 mapping.pop(thread)
     settings['hiddenProjects'] = [k for k in settings['hiddenProjects'] if k != target.key]
     settings['checklists'].pop(target.key, None)
+    roadmap.forget_project(settings, target.key)
     settings.get('briefs', {}).pop(target.key, None)
     paths = set(target.paths) - set(target.shared)
     added = settings['addedProjects'].get(profile, [])
@@ -175,6 +179,8 @@ def _commit(ws, target, children, finished):
     if target.kind == 'chat':
         ws.settings = deepcopy(ws.settings)
         ids = {target.ident, *children}
+        ws.deleted_chat_ids = frozenset(ids)
+        roadmap.forget_chats(ws.settings, profile, ids)
         assignments = ws.settings.get('threadProjects', {}).get(profile, {})
         for thread in ids:
             assignments.pop(thread, None)
@@ -183,6 +189,9 @@ def _commit(ws, target, children, finished):
             library = ws.settings.get('chatLibrary', {}).get(profile, {})
             library.get('chats', {}).pop(thread, None)
             library.get('sync', {}).get('links', {}).pop(thread, None)
+        prefs = ws.settings.get("chatLibrary", {}).get(profile, {})
+        if "bookmarks" in prefs:
+            prefs["bookmarks"] = [b for b in prefs["bookmarks"] if b.get("thread") not in ids]
         ws.jobs = [j for j in ws.jobs if j['id'] not in finished]
         ws.events = [e for e in ws.events if e['job'] not in finished]
         if ws.chat.profile == profile and ws.chat.thread in ids:
@@ -209,6 +218,14 @@ def _commit(ws, target, children, finished):
             ws.settings, ws.jobs, ws.events = previous
             raise ValueError("Could not save the change. Check local storage.") from None
         warning = "Codex deleted the item, but local settings could not be saved. Check local storage."
+    if target.kind == "chat":
+        # The chat is already gone. Drop its local drafts even if saving
+        # unrelated queue settings failed.
+        from chat_state import forget_threads
+        try:
+            forget_threads(ws, profile, ids)
+        except OSError:
+            warning = "Codex deleted the chat, but local data could not be cleared. Check local storage."
     if target.kind != 'chat' and ws.chat.profile == profile and ws.chat.project == (
             target.ident or target.key.removeprefix(profile + '/')):
         ws.chat.project = ''

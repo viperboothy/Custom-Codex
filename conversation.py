@@ -6,20 +6,28 @@ from uuid import uuid4
 
 from accounts import matches
 from chat_context import library
+from chat_state import load_timing, save_timing
 from codex_bridge import Codex, daemon, turn_still_open
 from inventory import assignment, clean_text, indexed_rows
+from live_control import wait_seconds
 from routing import DIRECT_PAID, chat_rule
 
 
-def history_rows(turns):
+def history_rows(turns, times=None):
     rows = []
     for turn in reversed(turns):
         for item in turn.get("items", []):
             if item.get("type") == "userMessage":
                 text = "\n".join(part.get("text", "") for part in item.get("content", []) if part.get("type") == "text")
                 rows.append(("You", text or "[Attachment]"))
+                stamp, fallback = item.get("startedAtMs"), turn.get("startedAt")
             elif item.get("type") == "agentMessage" and item.get("text"):
                 rows.append(("Codex", item["text"]))
+                stamp, fallback = item.get("completedAtMs"), turn.get("completedAt")
+            else:
+                continue
+            if times is not None:
+                times.append(stamp / 1000 if isinstance(stamp, (int, float)) else fallback)
     return rows
 
 
@@ -45,10 +53,14 @@ class Conversation:
         self.payment_revision = 0
         self.paid_approval = None
         self.messages = []
+        self.times = []
+        self.started_at = self.ended_at = None
+        self.wait_seconds = None
         self.origin = None
         self.seen_pages = set()
         self.last = self.cursor = self.updated = None
         self.note = self.unsent = self.pending = ""
+        self.after_reply = False
         self.source = ""
         self.busy = self.loading = self.failed = False
 
@@ -101,35 +113,71 @@ class Conversation:
             rows = rows[:-self.tail_size]
         return rows + run.chat_rows
 
+    def with_times(self, run, total, ended=None):
+        prior = total - len(run.chat_rows)
+        times = self.times[:prior]
+        times.extend([None] * (prior - len(times)))
+        observed = getattr(run, "chat_times", ())
+        for i, (role, _) in enumerate(run.chat_rows):
+            fallback = run.job.get("startedAt") if role.startswith("You") else ended
+            times.append(observed[i] if i < len(observed) and observed[i] is not None else fallback)
+        return times
+
+    def append_message(self, role, text):
+        self.times.extend([None] * (len(self.messages) - len(self.times)))
+        self.messages.append((role, text))
+        self.times.append(time.time())
+
+    def finish_timer(self, run):
+        self.started_at, self.ended_at = run.job.get("startedAt"), time.time()
+        self.wait_seconds = wait_seconds(run.job, self.ended_at)
+        if getattr(run, "turn", None) and (run.job.get("sent") or not run.job.get("direct")):
+            try:
+                save_timing(self.ws, run.job, run.turn, self.ended_at, self.wait_seconds)
+            except OSError:
+                # Local storage failure must never interrupt cleanup or cause
+                # automatic resubmission of a completed or paid request.
+                self.note = (self.note + "  " if self.note else "") + "Could not save the reply timer."
+
     def finish_queue(self, run):
         if self.queue_run() is not run:
             return
         self.forget_payment()
         self.messages = self.with_reply(run)
+        self.note = ""
+        self.finish_timer(run)
+        self.times = self.with_times(run, len(self.messages), self.ended_at)
         self.tail_size = len(run.chat_rows)
         if run.live:
-            self.messages.append(("Codex · partial", run.live))
+            self.append_message("Codex · partial", run.live)
             self.tail_size += 1
         self.last, self.updated = run.turn, None
         self.ready, self.external_active = True, False
         self.tail_rows = None
         self.failed = False
-        self.note = ""
 
     def view(self):
         run = self.queue_run()
+        timed_run = run or (self.ws.active if self.busy else None)
         messages = self.with_reply(run) if run else list(self.messages)
+        times = self.with_times(run, len(messages)) if run else list(self.times)
         if self.pending:
             messages.append(("You · sending", self.pending))
+            times.append(self.started_at)
         block = self.held() if not self.busy else ""
         if run:
             block = "Live from Queue · Use Queue to control this task."
         return dict(id=self.ident, profile=self.profile, folder=self.folder, thread=self.thread, title=self.title,
                     project=self.project, paidApproved=self.can_reuse_payment(),
-                    messages=messages, note=self.note, busy=self.busy, loading=self.loading, source=self.source,
+                    messages=messages, times=times, startedAt=run.job.get("startedAt") if run else self.started_at,
+                    endedAt=None if run else self.ended_at,
+                    waitSeconds=wait_seconds(timed_run.job) if timed_run else self.wait_seconds,
+                    waiting=bool(timed_run and timed_run.job.get("waitingSince")),
+                    note=self.note, busy=self.busy, loading=self.loading, source=self.source,
                     blocked=block, failed=self.failed, older=bool(self.cursor), olderPage=self.older_page,
                     following=bool(run or self.external_active),
-                    live=run.live if run else self.ws.live if self.busy else "", unsent=self.unsent)
+                    live=run.live if run else self.ws.live if self.busy else "",
+                    unsent=self.unsent, afterReply=self.after_reply)
 
     def select(self, folder="", thread="", older=False, project=None):
         ws = self.ws
@@ -295,7 +343,9 @@ class Conversation:
             self.seen_pages.add(cursor)
             if page.get("nextCursor") in self.seen_pages:
                 raise ValueError("Repeated history page")
-            self.messages = history_rows(data) + self.messages
+            times = []
+            self.messages = history_rows(data, times) + self.messages
+            self.times = times + self.times
             self.cursor = page.get("nextCursor")
             self.note = ""
             return
@@ -307,17 +357,26 @@ class Conversation:
             # An external turn can gain new replies without changing its ID.
             if self.tail_size and (self.external_active or (overlap == 0 and self.tail_rows is not None)):
                 self.messages = self.messages[:-self.tail_size]
+                self.times = self.times[:-self.tail_size]
                 overlap += 1
-            self.messages.extend(history_rows(data[:overlap]))
+            self.messages.extend(history_rows(data[:overlap], self.times))
         else:
             self.seen_pages.clear()
-            self.messages = history_rows(data)
+            self.times = []
+            self.messages = history_rows(data, self.times)
             self.cursor = page.get("nextCursor")
         self.last = data[0]["id"] if data else None
         self.updated = info.get("updatedAt")
         self.tail_rows = history_rows(data[:1])
         self.tail_size = len(self.tail_rows)
         self.external_active = bool(data and turn_still_open(data[0]))
+        if not data:
+            self.started_at = self.ended_at = self.wait_seconds = None
+        elif not refresh or overlap != 0:
+            timing = (None if self.external_active else
+                      load_timing(self.ws, self.profile, self.thread, self.last))
+            self.started_at, self.ended_at, self.wait_seconds = timing or (
+                data[0].get("startedAt"), data[0].get("completedAt"), None)
         self.failed, self.ready = False, True
         self.note = ""
 
@@ -351,7 +410,9 @@ class Conversation:
                     # its accepted response and prepend the earlier history.
                     if not refresh:
                         history = [t for t in page["data"] if t["id"] != self.last]
-                        self.messages = history_rows(history) + self.messages
+                        times = []
+                        self.messages = history_rows(history, times) + self.messages
+                        self.times = times + self.times
                         self.cursor = page.get("nextCursor")
                     return
                 self._merge(info, page, cursor, refresh)
@@ -383,6 +444,7 @@ class Conversation:
             raise ValueError("Configure Desktop access before enabling desktop tools.")
         self.stop_following()
         self.source = ""
+        self.after_reply = False
         self.busy, self.unsent, self.note = True, "", ("Checking API access…" if payment in DIRECT_PAID
                                                      else "Checking Codex allowance…")
         self.pending = prompt
@@ -398,10 +460,10 @@ class Conversation:
         if job["id"] != self.ident:
             return
         if kind == "Codex" and text:
-            self.messages.append(("Codex", text))
+            self.append_message("Codex", text)
             self.note = "Working…"
         elif kind == "Browser result":
-            self.messages.append(("Browser", text))
+            self.append_message("Browser", text)
         elif kind in ("Browser", "Checkpoint"):
             self.note = kind + " · " + clean_text(text, 150)
         elif kind == "Action":

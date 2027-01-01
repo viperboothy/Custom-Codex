@@ -8,9 +8,13 @@ from project_review import summaries, REVIEW
 from inventory import GOALS, TURN, assignment, clean_text, project_rows
 from chat_tools_ui import Notebook
 from chat_context import note_values
+from chat_state import task_order
 from locations import HOME
 from project_table import Table
+from task_stats import display_status
+from queue_selection import StartReview
 from project_wizard import ProjectWizard
+from roadmap_ui import open_board
 from routing import FALLBACKS, PRIORITIES, project_rule
 from workspace import project_folder
 from settings_ui import CHECKED, Checklist, Rules, confirm_api, tick_item
@@ -19,15 +23,19 @@ from ui_parts import (Combo, ReadDialog, button, clipped, col, label, layout, li
 
 
 def browser_text(project):
-    lines = [project["name"], project["profile"] + " · " + project["status"],
-             "Last activity   " + now_text(project["updated"]), "", "FOLDERS", *project["folders"]]
+    lines = [project["name"], project["profile"] + " · " + project["status"]]
+    if project.get("checklistStatus"):
+        lines.append("Project checklist · " + project["checklistStatus"])
+        if project.get("checklistDetail"):
+            lines.append(project["checklistDetail"])
+    lines.extend(["Last activity   " + now_text(project["updated"]), "", "FOLDERS", *project["folders"]])
     for source, items in project["evidence"]:
         lines.extend(["", source.upper()])
         lines.extend(("[x] " if done else "[ ] ") + step for step, done in items)
     if project["jobs"]:
         lines.extend(["", "QUEUE"])
         for job in project["jobs"]:
-            lines.append(job["title"] + "    ·    " + job["state"])
+            lines.append("    ·    ".join(filter(None, (job["title"], *display_status(job)))))
             if job["state"] != "Done":
                 lines.append(job["prompt"])
     if project["threads"]:
@@ -55,6 +63,15 @@ def chat_choice(project, thread):
 
 def thread_summary(t):
     return t["title"] + "   ·   " + thread_status(t)
+
+
+class WorkList(QListWidget):
+    def sizeHint(self):
+        # Reserve the actual minimum in the scroll panel's height calculation.
+        # Ignoring it lets wrapped project details push this list over the chats.
+        size = super().sizeHint()
+        size.setHeight(self.minimumHeight())
+        return size
 
 
 class Dashboard(QWidget):
@@ -140,9 +157,11 @@ class Dashboard(QWidget):
         detail.addLayout(row((self.name, 1), self.memory, self.overview))
         self.meta = label("", "muted", wrap=True)
         self.queue_tasks = button("Open in queue", self.view_tasks, "link",
-                                  "Show tasks assigned to this project without changing profiles")
+                                  "Select tasks in this project to queue, start or open individually")
         self.queue_tasks.hide()
         detail.addLayout(row((self.meta, 1), self.queue_tasks))
+        self.checklist_note = label("", "muted", wrap=True, selectable=True)
+        detail.addWidget(self.checklist_note)
         self.path = label("", "muted", selectable=True)
         self.folder_rules = button("Folder rules", lambda: self.home.dialog(Rules, self.selection), "link")
         from check_controls import project_tools
@@ -157,6 +176,9 @@ class Dashboard(QWidget):
         self.builds = button("Testing builds",lambda:open_project(self.home,self.selection,True),"compact",
                              "Prepare testing build, install an update or roll back a local copy")
         detail.addLayout(row((self.verify,1),(self.builds,1)))
+        self.roadmap = button("Roadmap and goals", lambda: open_board(self.home, self.selection), "compact",
+                              "Plan work, review goals and coordinate local agents")
+        detail.addWidget(self.roadmap)
         detail.addWidget(separator())
         self.progress = label("", "subhead")
         self.edit = button("Edit checklist", lambda: self.home.dialog(Checklist, self.selection), "link")
@@ -165,14 +187,13 @@ class Dashboard(QWidget):
         self.meter.setTextVisible(False)
         self.meter.setAccessibleName("Tracked progress")
         detail.addWidget(self.meter)
-        self.work = QListWidget()
+        self.work = WorkList()
         self.work.setAccessibleName("Remaining work and my checklist")
         self.work.setWordWrap(True)
         self.work.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.work.itemChanged.connect(self.toggle_step)
         self.work.itemDoubleClicked.connect(self.open_step)
         self.work.setMinimumHeight(62)
-        self.work.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         detail.addWidget(self.work, 1)
         detail.addWidget(separator())
         self.chat_title = label("Chats", "subhead")
@@ -202,7 +223,8 @@ class Dashboard(QWidget):
         current_chat = (chat["profile"], chat["project"], chat["thread"]) if chat["busy"] else None
         key = (self.reviews.revision,current_chat, state["revision"], settings["projects"], settings["checklists"], settings.get("hiddenProjects"), settings.get("addedProjects"), settings["profile"],
                settings["archived"], [(j["id"], j["state"], j["thread"], j.get("modified"),
-                                      j.get("plan"), j.get("chatHold"), j.get("waitForRelease"), j.get("queueProject")) for j in jobs])
+                                      j.get("plan"), j.get("chatHold"), j.get("waitForRelease"), j.get("queueProject"),
+                                      j.get("taskStatus"), j.get("taskDetail")) for j in jobs])
         self.scanning = state["scanning"]
         if key != self.last:
             self.last = key
@@ -223,7 +245,8 @@ class Dashboard(QWidget):
                         break
             self.projects = [p for p in self.tracked if p["key"] not in self.hidden]
             self.filter()
-        paths = [j["folder"] for j in jobs]+[f for p in self.projects for f in p["folders"]]
+        self.show_roadmap_progress()
+        paths = [f for p in self.projects for f in p["folders"]]
         self.reviews.refresh(paths,tuple((j["id"],j["state"]) for j in jobs))
         warnings = state.get("catalogErrors", {})
         names = sum(r["kind"] == "project" for r in self.projects)
@@ -235,6 +258,15 @@ class Dashboard(QWidget):
         clipped(self.hint, copy)
         if not self.tracked:
             self.empty_message()
+
+    def show_roadmap_progress(self):
+        project = self.selection
+        records = self.home.state["settings"].get("roadmaps", {}).get((project or {}).get("key"), {})
+        title = "Roadmap and goals"
+        if records:
+            verified = sum(i.get("status") == "Verified" for i in records.values())
+            title += f"  ·  {verified}/{len(records)} verified"
+        self.roadmap.setText(title)
 
     def empty_message(self):
         if self.tracked:
@@ -283,8 +315,9 @@ class Dashboard(QWidget):
                 continue
             if which == "todo" and not p["remaining"]:
                 continue
-            if which == "attention" and p["status"] not in ("Review", "Blocked", "Failed", "Interrupted",
-                                                            "Limit reached", "Budget reached", "Paused", *REVIEW):
+            if (which == "attention" and p.get("checklistStatus") not in REVIEW and
+                    p["status"] not in ("Review", "Failed", "Interrupted", "Limit reached", "Budget reached",
+                                        "Paused", *REVIEW)):
                 continue
             if query and not any(query in s.casefold() for s in [p["name"], p["profile"], *p["folders"],
                                          *(t["title"] for t in p["threads"]), *p["remaining"]]):
@@ -365,26 +398,18 @@ class Dashboard(QWidget):
                 break
 
     def view_tasks(self):
-        jobs = (self.selection or {}).get("jobs", [])
-
-        def open_task(job):
-            if any(j["id"] == job["id"] for j in self.home.state["jobs"]):
-                self.home.go(1)
-                self.home.queue.select_job(job["id"])
-
+        ids = {j["id"] for j in (self.selection or {}).get("jobs", [])}
+        jobs = [j for j in self.home.queue.jobs if j["id"] in ids]
         if len(jobs) == 1:
-            open_task(jobs[0])
+            self.home.go(1)
+            self.home.queue.select_job(jobs[0]["id"])
         elif jobs:
-            menu = QMenu(self)
-            for job in jobs:
-                title = job["title"].replace("&", "&&")
-                menu.addAction(job["state"] + "  ·  " + title, lambda checked=False, j=job: open_task(j))
-            menu.popup(self.queue_tasks.mapToGlobal(self.queue_tasks.rect().bottomLeft()))
-            menu.aboutToHide.connect(menu.deleteLater)
+            self.home.dialog(StartReview, jobs, self.selection["name"], False)
 
     def show_detail(self, p):
         last_id = self.chat.currentData() if self.selection and p and self.selection["key"] == p["key"] else None
         self.selection = p
+        self.show_roadmap_progress()
         self.side_stack.setCurrentIndex(0 if p else 1)
         if not p:
             return
@@ -395,9 +420,16 @@ class Dashboard(QWidget):
         notes = note_values(self.home.state["settings"], p["profile"], scope)[1]
         self.memory.setText("Memory •" if notes else "Memory")
         status = "Chat in progress" if p.get("directChat") else p["status"]
+        checklist = p.get("checklistStatus")
+        if checklist and checklist != status:
+            status = "Checklist · " + checklist + "   ·   " + status
         self.meta.setText(status + "   ·   " + now_text(p["updated"]))
+        reason = p.get("checklistDetail")
+        self.checklist_note.setVisible(bool(reason))
+        if reason:
+            self.checklist_note.setText("Review " + reason)
         self.queue_tasks.setVisible(bool(p["jobs"]))
-        self.queue_tasks.setText("Open in queue" if len(p["jobs"]) == 1 else f'Queue tasks ({len(p["jobs"])})')
+        self.queue_tasks.setText("Open in queue" if len(p["jobs"]) == 1 else f'Select queue tasks ({len(p["jobs"])})…')
         paths = p["folders"]
         if paths:
             caption = str(len(paths)) + " folders" if len(paths) > 1 else paths[0]
@@ -447,14 +479,15 @@ class Dashboard(QWidget):
             if current == i:
                 mark(entry)
         for step in p["remaining"]:
-            if step not in manual:
+            if step not in manual and step != reason:
                 active = step in plan
                 entry = QListWidgetItem(("" if active else "•  ") + clean_text(step, 175), self.work)
                 entry.setToolTip(step)
                 if active:
                     mark(entry)
         if not self.work.count():
-            msg = ("No open tracked items." if p["evidence"] else
+            msg = ("Review the project hold above." if reason else
+                   "No open tracked items." if p["evidence"] else
                    "No checklist or goal recorded. Add a checklist to track this project.")
             QListWidgetItem(msg, self.work)
         self.work.blockSignals(False)
@@ -494,6 +527,7 @@ class Dashboard(QWidget):
         p = self.selection
         active_profile = p["profile"] == self.home.state["settings"]["profile"]
         self.memory.setVisible(active_profile)
+        self.roadmap.setVisible(active_profile and p["key"] not in self.hidden)
         self.delete_project.setVisible(active_profile)
         owner = (t or {}).get("profile", p["profile"])
         active_chat = owner == self.home.state["settings"]["profile"]
@@ -513,17 +547,22 @@ class Dashboard(QWidget):
         note = "Choose New chat. The conversation appears here after the first message."
         self.job_id = None
         if t:
-            queued = next((job for job in self.home.state["jobs"] if job["profile"] == owner and
-                           job["thread"] == t["id"] and
-                           job["state"] not in ("Done", "Failed")), None)
+            queued = max((job for job in self.home.state["jobs"] if job["profile"] == owner and
+                          job["thread"] == t["id"] and job["state"] not in ("Done", "Failed")),
+                         key=task_order, default=None)
             if t.get("archived"):
                 note = "Archived · restore in Codex to continue."
             elif queued:
                 self.job_id = queued["id"]
                 self.resume.setEnabled(True)
                 note = queued.get("chatHold") or ("In queue · Automatic" if queued["auto"] else "In queue · Manual start")
+                status, detail = display_status(queued)
                 if queued["state"] == "Running":
                     note = "In progress · " + owner
+                elif status in REVIEW:
+                    note = " · ".join(filter(None, (status, detail)))
+                elif queued["state"] == "Staged":
+                    note = "Queued for manual start"
                 elif queued.get("limitReason"):
                     note = queued["limitReason"] + " · Review in Queue"
                 elif queued.get("waitForRelease") and not queued.get("chatHold"):

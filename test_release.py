@@ -220,6 +220,27 @@ class TaskOperations(Queue):
         self.assertEqual(self.job["instructions"],"Review later")
         self.assertFalse(self.job["sent"])
 
+    def test_last_checklist_item_holds_followup_without_restarting_completed_steps(self):
+        self.job = self.f.checklist_job()
+        self.f.rules("never")
+        self.f.schedule(True)
+        self.f.finish_item()
+        self.f.schedule(True)
+        self.change(instructions="List the files you edited")
+        self.assertIn("Final test", self.f.finish_item())
+        self.assertEqual(self.job["state"],"Paused")
+        self.assertNotIn("continuous",self.job)
+        self.assertTrue(all(i["status"]=="completed" for i in self.ws.settings["checklists"][self.f.key]))
+        self.f.schedule(True)
+        self.assertFalse(self.ws.active)
+        self.change("run")
+        self.f.schedule(True)
+        prompt = self.f.finish_item()
+        self.assertIn("List the files you edited",prompt)
+        self.assertNotIn("Write sample",prompt)
+        self.assertNotIn("CHECKLIST_DONE",prompt)
+        self.assertEqual(self.job["state"],"Done")
+
     def test_stale_settings_or_permissions_are_rejected(self):
         self.start()
         self.change(taskPriority="High")

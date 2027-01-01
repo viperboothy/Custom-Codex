@@ -87,6 +87,10 @@ class Desktop(gh.Signed, unittest.TestCase):
         self.assertEqual(self.path.read_text().count("[ ]"),4)
 
     def test_blocked_project_stays_closed_and_queue_run_finished(self):
+        from PySide6.QtCore import Qt
+        from review_ui import Completion
+        self.path.rename(self.root/"ROADMAP_2_PROGRESS.md")
+        self.path=self.root/"ROADMAP_2_PROGRESS.md"
         self.path.write_text("Release remains blocked.\n- [x] Done\n- [ ] Change label")
         self.ws.change(dict(op="add",thread="thread",folder=str(self.root),auto=False,pc=False,
                             title="Preview",prompt="Make a preview"))
@@ -95,13 +99,262 @@ class Desktop(gh.Signed, unittest.TestCase):
         box=self.load()
         self.assertFalse(box.continue_btn.isEnabled())
         self.assertEqual(self.project["status"],"Blocked")
+        self.assertIn("1/2",box.summary.text())
+        self.assertIn("Blocked",box.summary.text())
+        box.close()
         self.home.go(1)
         self.home.refresh()
-        self.assertEqual(self.home.queue.table.records.rows[0]["completionStatus"],"Blocked")
+        queue = self.home.queue
+        row = queue.table.records.rows[0]
+        self.assertEqual(row["completionStatus"],"Turn finished")
         self.assertEqual(self.ws.jobs[0]["state"],"Done")
         self.assertNotIn("completionStatus",self.ws.jobs[0])
-        self.assertIn("1/2",self.home.queue.table.records.rows[0]["completionDetail"])
-        self.assertFalse(self.home.queue.run.isEnabled())
+        self.assertFalse(row["needsMe"])
+        self.assertEqual(queue.filter_by["needs"].text(),"Needs me  0")
+        self.assertFalse(queue.run.isEnabled())
+        index = queue.table.records.index(queue.table.records.positions[row["id"]], 1)
+        for text in (row["completionDetail"], index.data(Qt.ItemDataRole.ToolTipRole), queue.reason.toolTip()):
+            self.assertNotIn("1/2", text)
+            self.assertNotIn(self.path.name, text)
+            self.assertNotIn("Blocked", text)
+        check = self.case.box(Completion,str(self.root),self.project,row)
+        self.case.wait(lambda:not check.working)
+        self.assertIn("Task · Turn finished", check.summary.text())
+        self.assertIn("Project · Blocked", check.summary.text())
+        self.assertFalse(check.continue_btn.isEnabled())
+
+    def test_one_folder_has_distinct_task_statuses_and_a_separate_project_blocker(self):
+        from PySide6.QtCore import Qt
+        from dashboard import browser_text
+        from monitor_ui import Monitor
+        self.path.write_text("Release remains blocked by firmware review.\n- [x] Done\n- [ ] Final review")
+        fields = {
+            "Test": dict(state="Review",testCommand="pytest",testResult="Failed",testFailed=True),
+            "Browser": dict(state="Review",webCheck="auto",webReport="Needs review",webFailed=True),
+            "Unverified": dict(state="Review",testCommand="pytest",testFailed=True),
+            "Task plan": dict(state="Done",plan=[dict(step="Implement",status="completed")]),
+            "Prompt": dict(state="Done",outcome="Blocked on release"),
+            "Paused": dict(state="Paused",ownerHold=True),
+        }
+        for name, values in fields.items():
+            self.ws.change(dict(op="add",folder=str(self.root),auto=False,pc=False,title=name,prompt=name))
+            self.ws.jobs[-1].update(runs=1, **values)
+        self.ws.catalog_revision += 1
+        self.load().close()
+        self.dash.open_project(self.project["key"])
+        self.assertIn("Blocked", self.dash.meta.text())
+        self.assertIn("firmware review",browser_text(self.project))
+        records = self.dash.table.records
+        status = records.index(self.dash.table.currentIndex().row(),1)
+        self.assertIn("Blocked",status.data())
+        self.assertIn("firmware review",status.data(Qt.ItemDataRole.ToolTipRole))
+        self.home.go(1)
+        queue = self.home.queue
+        queue.filter_by["all"].click()
+        by_name = {j["title"]: j for j in queue.jobs}
+        self.assertEqual({name: j["completionStatus"] for name,j in by_name.items()},
+                         {"Test":"Blocked","Browser":"Blocked","Unverified":"Awaiting testing",
+                          "Task plan":"Completed","Prompt":"Turn finished","Paused":"Paused"})
+        self.assertEqual(queue.filter_by["needs"].text(),"Needs me  4")
+        for name,why in (("Test","test failed"),("Browser","browser check failed"),
+                        ("Unverified","test")):
+            job = by_name[name]
+            queue.select_job(job["id"])
+            records = queue.table.records
+            index = records.index(records.positions[job["id"]], 1)
+            for text in (index.data(), index.data(Qt.ItemDataRole.ToolTipRole), queue.reason.toolTip()):
+                self.assertIn(why,text.lower())
+                self.assertIn(job["completionStatus"],text)
+                self.assertNotIn("firmware",text)
+            box = self.case.box(Monitor,job["id"],1)
+            self.assertIn(why,box.detail.toPlainText().lower())
+            self.assertIn(job["completionStatus"],box.detail.toPlainText())
+            box.close()
+
+    def test_can_only_leave_an_unsent_shared_chat_after_confirmation(self):
+        from PySide6.QtWidgets import QMenu
+        import shared_chat, task_stats
+        project = next(p for p in self.dash.projects if str(self.root) in p["folders"])
+        for title in ("Initial", "Pending"):
+            self.ws.change(dict(op="add",folder=str(self.root),auto=False,pc=False,queueProject=project["key"],
+                                title=title,prompt="Check"))
+        previous, job = self.ws.jobs
+        shared_chat.link(self.ws,self.ws.jobs)
+        shared_chat.bind(self.ws,previous,"batch-chat")
+        previous.update(state="Done",sent=True,lastTurn="previous")
+        job.update(state="Paused",sent=False)
+        self.home.go(1)
+        queue = self.home.queue
+
+        def show():
+            self.home.refresh()
+            queue.select_job(job["id"])
+            with patch.object(QMenu,"popup"):
+                queue.actions_menu()
+            menu = queue.findChildren(QMenu)[-1]
+            return next((a for a in menu.actions() if a.text().startswith("Leave shared chat")),None)
+
+        leave = show()
+        self.assertIsNotNone(leave)
+        self.assertIn("Shared chat", queue.reason.toolTip())
+        self.assertIn("Shared chat", task_stats.report(job))
+        with patch.object(self.home,"change") as change:
+            with patch("tasks_ui.message",return_value=False):
+                leave.trigger()
+                change.assert_not_called()
+            with patch("tasks_ui.message",return_value=True):
+                leave.trigger()
+                change.assert_called_once_with("leave_shared", id=job["id"],expected=job["sharedChat"])
+        for update in (dict(sent=True),dict(lastTurn="turn"),dict(state="Running"),dict(state="Done"),
+                       dict(ownerHold=True)):
+            job.update(sent=False,lastTurn="",state="Paused",ownerHold=False)
+            job.update(update)
+            self.assertIsNone(show())
+        job.update(sent=False,lastTurn="",state="Paused",ownerHold=False)
+        with patch("tasks_ui.message",return_value=True):
+            show().trigger()
+        self.assertNotIn("sharedChat",job)
+        self.assertFalse(job["thread"])
+        self.assertEqual(job["state"],"Paused")
+        self.assertEqual(previous["thread"],"batch-chat")
+        self.assertIsNone(show())
+
+    def test_paused_queue_allows_opt_in_shared_review_before_or_after_staging(self):
+        from PySide6.QtCore import QTimer
+        project = next(p for p in self.dash.projects if str(self.root) in p["folders"])
+        for title in ("Initial", "Pending"):
+            self.ws.change(dict(op="add",folder=str(self.root),auto=False,pc=False,queueProject=project["key"],
+                                title=title,prompt="Check"))
+        self.home.go(1)
+        self.home.refresh()
+        queue = self.home.queue
+        self.assertFalse(self.ws.settings["enabled"])
+        queue.select_tasks.click()
+        self.assertFalse(queue.start_selected.isEnabled())
+        queue.select_all.click()
+        self.assertTrue(queue.start_selected.isEnabled())
+        self.assertIn("Review",queue.start_selected.text())
+        self.assertIn("shared chat",queue.start_selected.toolTip())
+        seen = []
+
+        def review_selection(accept):
+            box = self.home.active_dialog
+            try:
+                seen.append((box.share.isEnabled(),box.share.isChecked(),box.save_btn.isEnabled()))
+                box.share.click()
+                if accept:
+                    box.queue_btn.click()
+            finally:
+                if box.isVisible():
+                    box.reject()
+
+        QTimer.singleShot(0,lambda:review_selection(False))
+        queue.start_selected.click()
+        self.assertEqual(seen,[(True,False,False)])
+        self.assertFalse(any(j.get("sharedChat") or j["state"]=="Staged" for j in self.ws.jobs))
+        queue.queue_selected.click()
+        self.assertTrue(all(j["state"]=="Staged" and not j.get("sharedChat") for j in self.ws.jobs))
+        self.assertFalse(queue.queue_selected.isEnabled())
+        self.assertTrue(queue.start_selected.isEnabled())
+        QTimer.singleShot(0,lambda:review_selection(True))
+        queue.start_selected.click()
+        self.assertEqual(seen,[(True,False,False)]*2)
+        first, second = self.ws.jobs
+        self.assertEqual(first["sharedChat"]["batch"],second["sharedChat"]["batch"])
+        self.assertTrue(all(j["state"]=="Staged" and not j["once"] for j in self.ws.jobs))
+        self.assertFalse(self.ws.settings["enabled"] or self.ws.active)
+        self.assertFalse(queue.select_tasks.isChecked())
+        self.home.change("enable")
+        queue.select_tasks.click()
+        queue.select_all.click()
+        self.assertIn("Start", queue.start_selected.text())
+
+    def test_project_hold_remains_visible_beside_each_active_or_waiting_state(self):
+        from PySide6.QtCore import Qt
+        self.path.write_text("Release remains blocked by missing device.\n- [x] Build\n- [ ] Test")
+        self.ws.change(dict(op="add",folder=str(self.root),auto=True,pc=False,title="Task",prompt="Check"))
+        job = self.ws.jobs[0]
+        self.load().close()
+        for state in ("Queued","Paused","Running"):
+            with self.subTest(state):
+                job.update(state=state)
+                self.home.refresh()
+                self.dash.filter_by.select("attention")
+                self.dash.open_project(self.project["key"])
+                r = self.dash.table.records
+                row = self.dash.table.currentIndex().row()
+                self.assertIn("Blocked",r.index(row,1).data())
+                self.assertIn("missing device",r.index(row,1).data(Qt.ItemDataRole.ToolTipRole))
+                self.assertIn("missing device",self.dash.checklist_note.text())
+                self.assertIn(state,self.dash.meta.text())
+                self.assertEqual(r.in_progress(row),state=="Running")
+                self.assertEqual(self.home.queue.jobs[0]["completionStatus"],state)
+                self.assertEqual(job["state"],state)
+
+    def test_project_blocker_does_not_overlap_chat_controls_at_compact_sizes(self):
+        self.path.write_text("Release remains blocked by pending USB hardware verification.\n"
+                             "- [x] Build application\n- [ ] Run testing on device")
+        for title in ("Build", "Verify"):
+            self.ws.change(dict(op="add",folder=str(self.root),auto=False,pc=False,title=title,prompt="Check"))
+        self.ws.jobs[0].update(state="Review")
+        self.load().close()
+        d = self.dash
+        d.open_project(self.project["key"])
+        self.win.resize(1024,636)
+        self.case.pump()
+        self.assertTrue(d.checklist_note.isVisible())
+        self.assertIn("USB hardware verification", d.checklist_note.text())
+        self.assertLess(d.work.geometry().bottom(),d.chat_title.geometry().top())
+        self.assertNotIn(self.project["checklistDetail"],[d.work.item(i).toolTip() for i in range(d.work.count())])
+
+    def test_project_chat_shows_its_task_issue_without_scanning_untracked_queue_folders(self):
+        self.ws.change(dict(op="add",thread="thread",folder=str(self.root),auto=True,pc=False,
+                            title="Check",prompt="Check"))
+        task = self.ws.jobs[0]
+        task.update(state="Review",testCommand="pytest",testFailed=True,testResult="Failed")
+        untracked = self.root.parent/"Untracked"
+        untracked.mkdir()
+        self.ws.change(dict(op="add",folder=str(untracked),auto=False,pc=False,title="Other",prompt="Other"))
+        with patch.object(self.dash.reviews,"refresh") as inspect:
+            self.home.refresh()
+            paths = inspect.call_args.args[0]
+        self.dash.open_project(self.case.profile+"/project/a")
+        self.assertIn("Required test failed",self.dash.chat_info.text())
+        self.assertIn("Blocked",self.dash.chat_info.text())
+        self.assertIn(str(self.root),paths)
+        self.assertNotIn(str(untracked),paths)
+
+    def test_failed_prerequisite_is_visible_across_queue_and_monitor_until_it_restarts(self):
+        from PySide6.QtCore import Qt
+        from monitor_ui import Monitor
+        for title in ("Build", "Verify"):
+            self.ws.change(dict(op="add",folder=str(self.root),auto=True,pc=False,title=title,prompt="Check"))
+        first, second = self.ws.jobs
+        first.update(state="Failed")
+        second.update(state="Waiting", dependsOn=[first["id"]])
+        self.home.go(1)
+        self.home.refresh()
+        queue = self.home.queue
+        queue.select_job(second["id"])
+        self.assertEqual(queue.selected["completionStatus"],"Blocked")
+        self.assertTrue(queue.selected["needsMe"])
+        self.assertIn("Build",queue.reason.toolTip())
+        model = queue.table.records
+        index = model.index(model.positions[second["id"]],1)
+        queue.table.set_selecting(True)
+        self.assertIn("Build", index.data(Qt.ItemDataRole.ToolTipRole))
+        queue.table.set_selecting(False)
+        monitor = self.case.box(Monitor, second["id"])
+        self.assertIn("Blocked", monitor.summary[0].text())
+        self.assertIn("Build",next(reason for job,title,reason in monitor.flags if job==second["id"]))
+        monitor.tabs.setCurrentIndex(1)
+        self.assertIn("Build", monitor.detail.toPlainText())
+        first.update(state="Running")
+        self.home.refresh()
+        queue.select_job(second["id"])
+        self.assertEqual(queue.selected["completionStatus"],"Waiting")
+        self.assertFalse(queue.selected["needsMe"])
+        self.assertEqual(second["state"],"Waiting")
 
     def test_new_disk_and_saved_list_changes_do_not_overwrite(self):
         from PySide6.QtCore import Qt

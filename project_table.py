@@ -5,6 +5,7 @@ from PySide6.QtGui import QPen
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyle, QStyledItemDelegate, QTableView
 
 from routing import FALLBACKS, PAID_RULES, task_payment
+from task_stats import display_status, shared_label
 from ui_parts import MINT, BLUE, AMBER, MUTED, TEXT, RED, API_LABELS, now_text, relative, view_label
 
 COLORS = {"Completed": MINT, "Partially completed": AMBER, "Awaiting testing": AMBER,
@@ -19,7 +20,10 @@ def project_cells(r):
     subtitle = view_label(r["profile"]) + "  ·  " + relative(r["updated"])
     priority = r["priority"]
     pay = r["fallback"]
+    checklist = r.get("checklistStatus")
     status = "Chat in progress" if r.get("directChat") else r["status"]
+    if checklist and checklist != "Completed":
+        status = checklist
     progress = status
     if count:
         unit = {
@@ -29,7 +33,7 @@ def project_cells(r):
         if count[2].startswith("Project file"):
             progress = f"{count[0]/count[1]:.0%} · {count[0]}/{count[1]}"
     return [(r["name"], subtitle, TEXT), (progress, status if count else r["next"],
-            COLORS.get(r["status"], TEXT)), (priority.capitalize() or "—", "", COLORS.get(priority, MUTED)),
+            COLORS.get(status, TEXT)), (priority.capitalize() or "—", "", COLORS.get(priority, MUTED)),
             (API_LABELS[pay], "", AMBER if pay in (*PAID_RULES, "mixed") else MUTED)]
 
 
@@ -47,16 +51,22 @@ def queue_cells(job):
         source = "Original chat active" if "finish" in job["chatHold"] else "Check original chat"
     elif job.get("waitForRelease"):
         source = "Open in Codex"
-    if job.get("waitReason") and status in ("Queued", "Waiting", "Ready"):
+    if status == "Staged":
+        status, source = "Queued", "Awaiting manual start"
+    elif job.get("waitReason") and status in ("Queued", "Waiting", "Ready"):
         source = job["waitReason"]
         if status == "Ready":
             status = "Waiting"
     if status == "Running" and job.get("waitingSince"):
         source = "Waiting for approval"
+    if status == "Running" and job.get("question"):
+        source = "Question pending"
     detail = view_label(job["profile"])
     priority = job.get("nextSettings", {}).get("taskPriority", job.get("taskPriority")) or job.get(
         "folderPriority", rule["priority"])
     subtitle = job.get("linked") or detail
+    if label := shared_label(job):
+        subtitle = label + "  ·  " + subtitle
     hints = []
     if job.get("linkedChat"):
         hints.append("Open chat")
@@ -64,12 +74,16 @@ def queue_cells(job):
         hints.append("Open project")
     if hints:
         subtitle += "\n" + " / ".join(hints) + "  ·  " + detail
-    if status=="Done":
-        status=job.get("completionStatus",status)
+    display, evidence = display_status(job)
+    if display != job["state"]:
+        status = display
+    if job.get("turnClock"):
+        subtitle = job["turnClock"] + "  ·  " + subtitle
     return [(job["title"], subtitle, TEXT),
             (status, source if status in ("Running", "Queued", "Waiting", "Ready") else
-             job.get("completionDetail") or f"{job['runs']} run" + ("s" if job["runs"] != 1 else ""), COLORS.get(status, TEXT)),
+             evidence or f"{job['runs']} run" + ("s" if job["runs"] != 1 else ""), COLORS.get(status, TEXT)),
             ("Locked", "Manual review", AMBER) if job.get("ownerHold") else
+            ("Manual", API_LABELS[policy], BLUE) if job["state"] == "Staged" else
             ("Auto" if job["auto"] else "Manual", API_LABELS[policy], MINT if job["auto"] else BLUE),
             (priority, "", COLORS.get(priority, MUTED))]
 
@@ -130,12 +144,17 @@ class Records(QAbstractTableModel):
             if not self.projects:
                 if col == 3 and r.get("canPrioritize"):
                     return "Change this task’s next priority · Folder default " + r["folderPriority"]
-                return "\n".join((r["title"], self.cells[pos][0][1], r["folder"], r.get("waitReason") or r["reason"],
-                                   " · ".join(filter(None,(r.get("completionStatus"),r.get("completionDetail"))))))
+                status, detail = display_status(r)
+                return "\n".join(filter(None, (r["title"], " · ".join(filter(None,(status, detail))),
+                                 shared_label(r), self.cells[pos][0][1], r["folder"],
+                                 r.get("waitReason") or (r["reason"] if r["state"] != "Done" else ""),
+                                 r.get("waitDetail") if status != "Blocked" else "", r.get("timeDetail"))))
             if col == 0:
                 return "\n".join([r["name"], now_text(r["updated"]), *r["folders"]])
             if col == 1:
-                return (r["progress"][2] + "\n" if r["progress"] else "") + r["status"] + "\n" + r["next"]
+                return "\n".join(dict.fromkeys(filter(None, (
+                    r["progress"][2] if r["progress"] else "", r.get("checklistStatus"),
+                    r.get("checklistDetail"), r["status"], r["next"]))))
             if col == 2:
                 return "Change priority for this project"
             return FALLBACKS.get(r["fallback"], "Review folder permissions") + "\nClick to change"
@@ -177,6 +196,17 @@ class Delegate(QStyledItemDelegate):
                                                                             max(1, area.width())))
 
         x, y, w = rect.left() + 11, rect.center().y(), rect.width() - 19
+        if index.column() == 0 and (mark := index.data(Qt.ItemDataRole.CheckStateRole)) is not None:
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            checked = mark == Qt.CheckState.Checked
+            painter.setPen(QPen(paint(MINT if checked else MUTED), 1.5))
+            painter.setBrush(paint("#1b3337") if checked else Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(QRect(x, y - 9, 18, 18), 4, 4)
+            if checked:
+                painter.setPen(QPen(paint(MINT), 2.3))
+                painter.drawLine(x+4, y, x+8, y+4)
+                painter.drawLine(x+8, y+4, x+15, y-4)
+            x, w = x + 28, w - 28
         if active and index.column() == 1:
             # Keep the status readable beside a project count or the current billing source.
             painter.setRenderHint(painter.RenderHint.Antialiasing)
@@ -189,10 +219,16 @@ class Delegate(QStyledItemDelegate):
             draw("In progress" if project else "Running", "#c2dfff", badge.adjusted(21, 0, -3, 0), 12, True)
             detail = second
             if project:
-                detail = first if index.model().record_at(index.row())["progress"] else "Chat active"
-            draw(detail, MUTED, QRect(x, y + 2, w, 20), 11)
+                row = index.model().record_at(index.row())
+                detail = first if row["progress"] else "Chat active"
+                if row.get("checklistStatus") and row["checklistStatus"] != "Completed":
+                    detail = row["checklistStatus"]
+                    if row["progress"]:
+                        detail += f" · {row['progress'][0]}/{row['progress'][1]}"
+            draw(detail, color if project else MUTED, QRect(x, y + 2, w, 20), 11)
         elif (project and index.column() in (2, 3)) or (
-                not project and index.column() == 3 and index.model().record_at(index.row()).get("canPrioritize")):
+                not project and index.column() == 3 and not getattr(index.model(), "selecting", False)
+                and index.model().record_at(index.row()).get("canPrioritize")):
             box = QRect(x - 6, y - 14, w + 6, 29)
             painter.setRenderHint(painter.RenderHint.Antialiasing)
             painter.setPen(paint("#3b525f" if selected else "#334153"))

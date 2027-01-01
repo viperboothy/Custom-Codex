@@ -319,7 +319,7 @@ def summarize(row, manual):
             pending.append("Review " + TURN[t["turn"]].lower() + " turn · " + (t.get("request") or t["title"]))
     row["remaining"] = list(dict.fromkeys(pending))
     if focused and focused["state"] != "Done":
-        row["status"] = focused["state"]
+        row["status"] = "Queued for later" if focused["state"] == "Staged" else focused["state"]
     elif live_chat:
         row["status"] = "In progress"
     elif goals:
@@ -389,6 +389,35 @@ def migrate_queue_chats(settings, jobs):
         if len(choices) == 1 and not any(thread in settings.get(field, {}).get(profile, {})
                                          for field in ("threadProjects", "codexUnlinks")):
             link_queue_chat(settings, next(iter(choices.values())))
+
+
+def folder_index(profile, catalog, settings, jobs):
+    inferred = [j for j in jobs if "queueProject" not in j]
+    return {r["key"]: frozenset(r["folders"])
+            for r in indexed_rows(profile, catalog, settings, inferred) if assignment(r)}
+
+
+def project_folders(ws, key):
+    """Use the dashboard's current folder membership, never the task's own project link."""
+    profile = ws.settings["profile"]
+    catalog = ws.catalog.get(profile)
+    if not catalog or not key.startswith(profile + "/") or key in ws.settings["hiddenProjects"]:
+        return ()
+    # Workspace publishes catalog snapshots and increments catalog_revision for local
+    # chat edits. A newly tracked folder or an inferred queue row can also change
+    # project membership. Share one index across every route in the monitor and UI.
+    stamp = (profile, ws.catalog_revision, id(catalog), len(catalog.get("projects", ())),
+             len(catalog.get("threads", ())), tuple(ws.settings["addedProjects"].get(profile, ())), len(ws.jobs))
+    prior, folders = getattr(ws, "_project_folders", (None, {}))
+    if stamp != prior:
+        folders = folder_index(profile, catalog, ws.settings, ws.jobs)
+        ws._project_folders = stamp, folders
+    return folders.get(key, ())
+
+
+def queue_owners(projects):
+    """Resolve dashboard membership before hiding projects, including inferred links."""
+    return {(j["profile"], j["id"]): p for p in projects if assignment(p) for j in p["jobs"]}
 
 
 def project_rows(view):

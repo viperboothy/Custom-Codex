@@ -5,7 +5,7 @@ import time
 
 import project_spend
 import task_limits
-from routing import PENDING
+from routing import PENDING, project_rule, task_payment
 
 MAX_RUNNING = 8
 DEFAULTS = dict(maxRunning=1, quiet=False, quietStart=22*60, quietEnd=7*60,
@@ -193,14 +193,61 @@ def conflict(ws, job, source, report):
     return ""
 
 
+def selection_token(job, settings, *, owner=None):
+    """Bind the review to the task and its permissions, ignoring live timer and readiness changes."""
+    state = "Pending" if job["state"] in PENDING else job["state"]
+    rule = project_rule(settings, job["profile"], job["folder"])
+    if owner is None:
+        owner = job.get("queueOwner") or job.get("queueProject") or ""
+    policy = settings.get("permissionPolicy", {}).get(project_spend.key(job), {})
+    return (job["id"], job["profile"], job["folder"], job.get("queueProject"), job["thread"],
+            job["runs"], job.get("editVersion", 0), state, job.get("once"), job["auto"], job["pc"],
+            task_payment(job), rule["fallback"], job.get("taskPriority") or rule["priority"],
+            job.get("lastTurn"), job.get("selectedModel"), job.get("effort"), job.get("speed"),
+            owner, owner in settings.get("hiddenProjects", ()), job["title"], job["prompt"],
+            job.get("unattended"), dict(policy), dict(job.get("approvalPolicy", {})),
+            list(job.get("dependsOn", ())), job.get("projectId"), job.get("webCheck"), job.get("sent"),
+            job.get("continuous"), job.get("boardTask"), job.get("sharedChat"),
+            *(job.get(k) for k in task_limits.FIELDS))
+
+
+def selection_hold(job, profile):
+    """A batch never substitutes for an individual decision, repair or approval."""
+    if job["profile"] != profile:
+        return "Other profile"
+    if job["state"] in ("Running", "Done"):
+        return "Already running" if job["state"] == "Running" else "Already finished"
+    if job.get("ownerHold"):
+        return "Locked for manual review"
+    if job.get("boardClosed") or job.get("boardPending"):
+        return "Review in Projects → Roadmap"
+    if job.get("webFailed"):
+        return "Use Fix and retest"
+    if job.get("limitComplete") or job.get("limitReason"):
+        return "Review Task limits"
+    if why := task_limits.reached(job):
+        return why
+    if job.get("nextSettings"):
+        return "Review pending task settings"
+    if (job["state"] not in (*PENDING, "Staged", "Paused", "Failed") or job.get("recovered")
+            or job.get("manualTurn") or job.get("waitForRelease") or job.get("chatHold")
+            or job.get("waitingSince") or job.get("testFailed")):
+        return "Review individually and use Run once"
+    if job.get("once") or (job["state"] in PENDING and job["auto"]):
+        return "Already scheduled"
+    return ""
+
+
 def needs_me(job):
-    return bool(job["state"] in ("Paused", "Review", "Failed") or job.get("waitingSince")
+    return bool(job["state"] in ("Paused", "Staged", "Review", "Failed") or job.get("waitingSince")
                 or job.get("stalled") or job.get("waitForRelease") or job.get("manualTurn")
                 or (job["state"] in PENDING and not (job.get("auto") or job.get("once"))))
 
 
 def waiting(ws, job, route, report, now, *, ignore_running=False):
     """Explain the exact dispatch gates, excluding capacity to identify the next eligible task."""
+    if job["state"] == "Staged":
+        return "Queued for manual start · choose Run once or Start selected"
     if job["state"] not in PENDING:
         return ""
     if job.get("manualTurn") and not job.get("once"):

@@ -5,6 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
 import re
+import json
 import subprocess
 import sys
 
@@ -95,13 +96,15 @@ def image_bytes(data):
     return encode_image(reader.read())
 
 
-def _office(data, suffix):
+def _office(data, suffix, *, sections=False):
     def tag(node):
         return node.tag.rsplit("}", 1)[-1]
 
     patterns = {".docx": r"word/document\.xml", ".pptx": r"ppt/slides/slide\d+\.xml",
                 ".xlsx": r"xl/(sharedStrings|worksheets/sheet\d+)\.xml"}
     output, strings = [], []
+    pages = []
+    cell_count = 0
     total = 0
     with ZipFile(BytesIO(data)) as archive:
         members = [i for i in archive.infolist() if re.fullmatch(patterns[suffix], i.filename)]
@@ -109,7 +112,7 @@ def _office(data, suffix):
             raise ValueError("This Office document is too large. Export a shorter excerpt.")
         for entry in sorted(members, key=lambda i: (len(i.filename), i.filename)):
             raw = archive.read(entry)
-            if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
+            if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw or b"\x00" in raw:
                 raise ValueError("This document uses unsupported XML.")
             root = ElementTree.fromstring(raw)
             if suffix == ".xlsx":
@@ -117,10 +120,20 @@ def _office(data, suffix):
                     strings = ["".join(si.itertext()) for si in root]
                     continue
                 output.append(entry.filename.split("/")[-1].split(".")[0])
+                sheet = []
                 for row in root.iter():
                     if tag(row) == "row":
                         cells = []
                         for c in row:
+                            if tag(c) != "c":
+                                continue
+                            if sections and (match := re.fullmatch(r"([A-Z]{1,3})[0-9]+", c.get("r", ""))):
+                                target = 0
+                                for char in match[1]:
+                                    target = target * 26 + ord(char) - 64
+                                if target > 256:
+                                    raise ValueError("Choose a narrower spreadsheet.")
+                                cells.extend([""] * max(0, target - len(cells) - 1))
                             val = "".join(t.text or "" for t in c.iter() if tag(t) in ("v", "t"))
                             if c.get("t") == "s" and val.isdigit() and int(val) < len(strings):
                                 val = strings[int(val)]
@@ -129,13 +142,24 @@ def _office(data, suffix):
                             if total > MAX_TEXT:
                                 raise ValueError("Choose a smaller spreadsheet.")
                         output.append("\t".join(cells))
+                        if sections:
+                            cell_count += len(cells) + 1
+                            if cell_count > 40000:
+                                raise ValueError("Choose a smaller spreadsheet.")
+                            sheet.append(cells)
+                if sections:
+                    pages.append((entry.filename.split("/")[-1].split(".")[0], sheet))
             else:
-                output.extend("".join(t.text or "" for t in p.iter() if tag(t) == "t")
-                              for p in root.iter() if tag(p) == "p")
-    return "\n".join(output)
+                part = ["".join(t.text or "" for t in p.iter() if tag(t) == "t")
+                        for p in root.iter() if tag(p) == "p"]
+                output.extend(part)
+                if sections:
+                    title = entry.filename.rsplit("/", 1)[-1].split(".")[0]
+                    pages.append((title, "\n".join(part)))
+    return pages if sections else "\n".join(output)
 
 
-def _pdf(data):
+def _pdf(data, *, sections=False):
     # PDFs have potentially large compressed streams. Limit work in an isolated subprocess.
     if sys.platform.startswith("linux"):
         import resource
@@ -149,17 +173,23 @@ def _pdf(data):
         parts.append(page.extract_text())
         if sum(map(len, parts)) > MAX_TEXT:
             raise ValueError
-    return "\n".join(parts)
+    return [(f"Page {i}", value) for i, value in enumerate(parts, 1)] if sections else "\n".join(parts)
 
 
-def extract(data, suffix):
+def extract(data, suffix, *, sections=False):
     if suffix in (".pdf", ".docx", ".pptx", ".xlsx"):
         from locations import child_options, python_command
         try:
-            result = subprocess.run([*python_command(), "-I", str(Path(__file__).resolve()), suffix],
+            result = subprocess.run([*python_command(), "-I", str(Path(__file__).resolve()), suffix,
+                                     "sections" if sections else "text"],
                          input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15,
                          check=True, **child_options())
             value = result.stdout.decode("utf8")
+            if sections:
+                pages = json.loads(value)
+                if not any(body for _, body in pages):
+                    raise ValueError("The document has no readable text. For scanned pages, choose images.")
+                return pages
         except (subprocess.SubprocessError, UnicodeError, OSError):
             raise ValueError("Could not extract this document. Use an unlocked file with up to 80,000 "
                              "characters or attach an image of the relevant page.") from None
@@ -191,7 +221,9 @@ if __name__ == "__main__":
     data = sys.stdin.buffer.read(MAX_SIZE + 1)
     if not 0 < len(data) <= MAX_SIZE:
         sys.exit(1)
-    text = _pdf(data) if suffix == ".pdf" else _office(data, suffix)
-    if len(text) > MAX_TEXT:
+    sections = sys.argv[2:] == ["sections"]
+    value = _pdf(data, sections=sections) if suffix == ".pdf" else _office(data, suffix, sections=sections)
+    text = json.dumps(value, ensure_ascii=False) if sections else value
+    if len(text) > (320000 if sections else MAX_TEXT):
         sys.exit(1)
     sys.stdout.buffer.write(text.encode("utf8"))

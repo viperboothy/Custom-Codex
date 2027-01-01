@@ -1,6 +1,7 @@
 """Local task evidence, durations and estimates. Never infer completed work from elapsed time."""
 import datetime
 import math
+import shared_chat
 import task_limits
 import time
 import re
@@ -8,10 +9,160 @@ import re
 from routing import balance, PENDING, FALLBACKS, task_payment
 
 
+def needs_review(status):
+    return status in ("Blocked", "Awaiting testing", "Partially completed", "Awaiting approval")
+
+
+def _check_status(job):
+    """A required check can be missing even when the completion gate refused it."""
+    failed, missing = [], []
+    if job.get("testResult") == "Failed":
+        failed.append("Required test failed")
+    elif job.get("testFailed") or (job.get("testCommand") and job.get("testResult") != "Passed"):
+        missing.append("Required test unverified")
+    if job.get("webCheck") or job.get("webFailed"):
+        report = (job.get("webReport") or "").strip()
+        if not report or report.startswith("Browser check unavailable.") or type(job.get("webFailed")) is not bool:
+            missing.append("Browser check unverified")
+        elif job.get("webFailed"):
+            failed.append("Browser check failed")
+    if failed:
+        return "Blocked", " · ".join(failed + missing)
+    if missing:
+        return "Awaiting testing", " · ".join(missing)
+    return "", ""
+
+
+def task_status(job, jobs_by_id=None):
+    """Describe one task for display only. Project files and free text are never task evidence."""
+    state = job["state"]
+    if state == "Paused" or job.get("ownerHold") or job.get("limitReason"):
+        return state, ("Manual review only" if job.get("ownerHold") else job.get("limitReason") or "")
+    after = job.get("sharedChat", {}).get("after")
+    if state in PENDING and after and jobs_by_id is not None:
+        previous = jobs_by_id.get(after)
+        if previous and job.get("waitReason") == shared_chat.waiting_for(previous):
+            status, detail = _check_status(previous)
+            if previous["state"] == "Failed" or (previous["state"] == "Review" and status == "Blocked"):
+                reason = detail if status == "Blocked" else "Task failed"
+                return "Blocked", "Shared chat · " + previous["title"] + " · " + reason
+    dependencies = job.get("dependsOn", ())
+    if state in PENDING and dependencies and jobs_by_id is not None and not job.get("testRepairPending"):
+        # Other holds can take priority. Compare the scheduler's own reason,
+        # never keywords in a title, prompt, checklist, reply or model output.
+        if wait := job.get("waitReason"):
+            from task_control import dependency_reason
+            prior = (jobs_by_id[i] for i in dependencies if i in jobs_by_id)
+            if wait != dependency_reason(prior, job):
+                return state, ""
+        for ident in dependencies:
+            previous = jobs_by_id.get(ident)
+            if not previous or previous["profile"] != job["profile"]:
+                return "Blocked", "Missing prerequisite · choose another task"
+            if previous["state"] == "Done":
+                continue
+            if previous["state"] == "Failed" or (previous["state"] == "Review"
+                    and _check_status(previous)[0] == "Blocked"):
+                return "Blocked", "Prerequisite failed · " + previous["title"]
+            break  # The scheduler waits on the first unfinished prerequisite.
+    if state not in ("Done", "Review", "Failed"):
+        return state, ""
+    status, detail = _check_status(job)
+    if status == "Blocked" or (status and (state == "Done" or job.get("testFailed") or job.get("webFailed"))):
+        return status, detail
+    if state != "Done":
+        return state, ""
+    steps = job.get("approved") or job.get("plan") or []
+    if steps:
+        done = sum(s.get("status") == "completed" for s in steps)
+        source = "checklist" if job.get("approved") else "plan"
+        return ("Completed" if done == len(steps) else "Partially completed",
+                f"{done}/{len(steps)} {source} steps")
+    if job.get("testCommand") or job.get("webCheck"):
+        return "Completed", "Required checks passed"
+    return "Turn finished", ""
+
+
+def shared_label(job):
+    shared = job.get("sharedChat")
+    if not shared:
+        return ""
+    position = shared.get("position")
+    return "Shared chat" + (f" · Task {position}" if position else "")
+
+
+def display_status(job):
+    """Use the view's dependency-aware assessment, or evaluate a standalone task."""
+    return (job["taskStatus"], job.get("taskDetail", "")) if job.get("taskStatus") else task_status(job)
+
+
 def stamp(value):
     if not value:
         return "Unknown"
     return datetime.datetime.fromtimestamp(value).strftime("%d %b, %H:%M:%S")
+
+
+def clock_text(seconds):
+    minutes, seconds = divmod(max(0, int(seconds)), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02}:{minutes:02}:{seconds:02}"
+
+
+def timing(job, now=None):
+    """Wall time for the latest turn, plus cumulative active and waiting time."""
+    now = time.time() if now is None else now
+    started, ended = job.get("startedAt"), None
+    interrupted = False
+    if not started and job.get("turnHistory"):
+        last = job["turnHistory"][-1]
+        started, ended = last.get("started"), last.get("ended")
+        interrupted = last.get("interrupted", False)
+    if not started:
+        return "", ""
+    elapsed_value = clock_text((ended or now) - started)
+    active, wait = durations(job, now)
+    title = "  ·  Interrupted · Last seen " if interrupted else "  ·  Finished "
+    return elapsed_value, ("Started " + stamp(started) + (title + stamp(ended) if ended else "") +
+                           "\nTurn " + elapsed_value + "  ·  Task active " + clock_text(active) +
+                           "  ·  Waiting " + clock_text(wait))
+
+
+def waiting_details(job, state, now=None):
+    """Explain the scheduler's actual decision. Never promise a dispatch time."""
+    if job.get("state") not in PENDING:
+        return ""
+    now = time.time() if now is None else now
+    settings = state["settings"]
+    reason = job.get("waitReason") or job.get("reason", "")
+    if job["profile"] != settings["profile"]:
+        return "Switch to the task’s profile"
+    if not settings["enabled"]:
+        return "Enable queue to continue"
+    if job.get("manualTurn") or not (job.get("auto") or job.get("once")):
+        return "Manual start · Review, then choose Run once"
+    deadline = None
+    if reason.startswith("Quiet hours") or reason.endswith("resets at local midnight"):
+        target = settings["quietEnd"] if reason.startswith("Quiet hours") else 0
+        t = time.localtime(now)
+        day = t.tm_mday + int(target <= t.tm_hour*60+t.tm_min)
+        deadline = time.mktime((t.tm_year, t.tm_mon, day, target//60, target%60, 0, 0, 0, -1))
+    elif reason == "Waiting to retry":
+        deadline = job.get("after")
+    elif (reason.startswith(("Waiting for allowance", "Waiting for included Codex allowance", "Keeping "))
+          and not state.get("error") and 0 <= now - state.get("checked", 0) < 600):
+        limits = state.get("limits")
+        if balance(limits) is not None:
+            blockers = [w.get("reset") for w in limits["windows"] if w["left"] <= settings["reserve"]]
+            if blockers and all(type(t) in (int, float) and now < t < now + 366*86400 for t in blockers):
+                deadline = max(blockers)
+    if deadline and deadline > now:
+        return "Recheck in " + clock_text(math.ceil(deadline - now)) + " · " + stamp(deadline) + " local"
+    for keyword, step in (("API project key", "Review API access"), ("folder permission", "Review folder rules"),
+                          ("desktop access", "Review Desktop permissions"), ("Review", "Review the task"),
+                          ("budget", "Review spending limits"), ("queue settings", "Review Schedule and limits")):
+        if keyword.lower() in reason.lower():
+            return step
+    return ("Run once pending" if job.get("once") else "Auto enabled") + " · Rechecks when eligible"
 
 
 def elapsed(seconds):
@@ -31,7 +182,7 @@ def durations(job, now=None):
             approval += max(0, now - job["waitingSince"])
         active += max(0, current - approval)
         wait += approval
-    elif job.get("queuedAt") and job.get("state") in PENDING:
+    elif job.get("queuedAt") and job.get("state") in (*PENDING, "Staged"):
         wait += max(0, now - job["queuedAt"])
     return active, wait
 
@@ -48,8 +199,19 @@ def start(job, limits):
                turnSpent=0, turnTokens=0, startAllowance=balance(limits), actionCount=0)
 
 
-def stop(job, state, message):
-    now = time.time()
+def interrupt(job):
+    """Recover only the time supported by durable observations, excluding any downtime."""
+    start = job.get("startedAt")
+    if not start:
+        return
+    signals = [job.get(k) for k in ("heartbeat", "modified", "waitingSince")]
+    last = max([start] + [t for t in signals if type(t) in (int, float) and start <= t <= time.time()])
+    job["interruptedAt"] = start
+    stop(job, "Review", "Interrupted · duration through last saved activity", observed=last)
+
+
+def stop(job, state, message, *, observed=None):
+    now = time.time() if observed is None else observed
     job["activeSeconds"], job["waitingSeconds"] = durations(job, now)
     started = job.pop("startedAt", None)
     job.pop("waitingSince", None)
@@ -63,7 +225,8 @@ def stop(job, state, message):
             files[path] = kind
     if started:
         log = job.setdefault("turnHistory", [])
-        log.append(dict(run=job["runs"], source=job["source"], started=started, ended=now,
+        log.append(dict(run=job["runs"], source=job.get("source",""), started=started, ended=now,
+                        interrupted=observed is not None,
                         status=state, note=message[:400], actions=job.get("actionCount",0),
                         files=len(job.get("turnFiles", {})), spent=job.get("turnSpent",0),
                         tokens=job.get("turnTokens",0), test=job.get("testResult","")))
@@ -145,7 +308,12 @@ def report(job, events=(), now=None):
     complete = sum(i["status"] == "completed" for i in items)
     source = {"codex":"Codex", "api":"Paid API"}.get(job.get("source"),"Not started")
     left = job.get("startAllowance")
-    lines = [job["title"], job["state"] + "  ·  " + source + "  ·  Run " + str(job["runs"])]
+    status, detail = display_status(job)
+    lines = [job["title"], status + "  ·  " + source + "  ·  Run " + str(job["runs"])]
+    if detail:
+        lines.append(detail)
+    if shared := shared_label(job):
+        lines.append(shared)
     if job.get("milestone"):
         lines.append("Milestone  ·  " + job["milestone"])
     lines.extend(["", "Activity",
@@ -206,9 +374,19 @@ def report(job, events=(), now=None):
             for e in matches[-12:]:
                 lines.append(stamp(e["time"]) + "  ·  " + e["kind"] + "  ·  " + e["text"][:220])
     next_step = {"Review": "Review the latest reply, tests and partial work before retrying.",
+                 "Staged": "Choose Run once or Start selected when you are ready.",
                  "Paused": "Review changes, then choose Run once when ready.",
                  "Done": "Review the completed work and release checklist.",
                  "Running": "Review any pending requests in Approvals."}.get(job["state"], job.get("reason"))
+    if status == "Turn finished":
+        next_step = "Review the reply. No task plan or required check confirms completion."
+    elif status == "Blocked":
+        next_step = ("Review the prerequisite in Task settings." if job["state"] in PENDING else
+                     "Review the failed checks and any changes before retrying.")
+    elif status == "Awaiting testing":
+        next_step = "Run the missing checks before accepting the result."
+    elif status == "Partially completed":
+        next_step = "Review the remaining task steps."
     if job.get("limitReason"):
         next_step = ("Review the result in Task limits. Accept it without sending another request."
                      if job.get("limitComplete") else "Review Task limits before choosing Run once.")

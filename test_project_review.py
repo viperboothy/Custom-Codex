@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 import project_review as review
+import task_stats
 
 
 class CompletionEvidence(unittest.TestCase):
@@ -23,13 +24,106 @@ class CompletionEvidence(unittest.TestCase):
         job={"state":"Done"}
         self.assertEqual(rec.status,"Blocked")
         self.assertEqual(len(rec.pending),2)
-        self.assertEqual(review.turn_outcome(job,rec),"Blocked")
+        self.assertEqual(review.turn_outcome(job,rec),"Turn finished")
         self.assertEqual(job,{"state":"Done"})
         self.assertEqual(review.turn_outcome({"state":"Running"},rec),"")
         self.assertEqual(review.turn_outcome(job),"Turn finished")
         self.assertEqual(review.turn_outcome({"state":"Done","testCommand":"test"}),review.TESTING)
-        self.assertEqual(review.turn_outcome({"state":"Done","testFailed":True}),review.BLOCKED)
+        self.assertEqual(review.turn_outcome({"state":"Done","testFailed":True,"testResult":"Failed"}),review.BLOCKED)
         self.assertEqual(review.turn_outcome({"state":"Done","plan":[{"status":"pending"}]}),review.PARTIAL)
+
+    def test_same_task_ignores_every_folder_outcome_including_a_complete_checklist(self):
+        for record in (self.read("- [x] Ready"), self.read("- [ ] Owner approval"),
+                       self.read("- [ ] Physical test"), self.read("- [x] First\n- [ ] Next"),
+                       review.Record("", issue="Unreadable")):
+            with self.subTest(record=record.status):
+                job = dict(state="Done", prompt="Blocked", outcome="All tests passed")
+                self.assertEqual(review.turn_outcome(job, record), "Turn finished")
+                job["plan"] = [dict(step="Blocked if offline", status="completed")]
+                self.assertEqual(review.turn_outcome(job, record), review.DONE)
+                job["approved"] = [dict(step="Blocked on hardware", status="pending")]
+                self.assertEqual(review.turn_outcome(job, record), review.PARTIAL)
+
+    def test_required_check_failure_is_distinct_from_a_missing_result(self):
+        for state in ("Review", "Done"):
+            for fields, status, why in (
+                (dict(testCommand="pytest", testFailed=True, testResult="Failed"), "Blocked", "test failed"),
+                (dict(testCommand="pytest", testFailed=True), "Awaiting testing", "test"),
+                (dict(webCheck="auto", webFailed=True, webReport="Needs review"), "Blocked", "browser"),
+                (dict(webCheck="auto", webFailed=True), "Awaiting testing", "browser"),
+                (dict(webCheck="auto", webFailed=True, webReport="Browser check unavailable. Offline"),
+                 "Awaiting testing", "browser"),
+            ):
+                with self.subTest(state=state, **fields):
+                    job = dict(state=state, id="test", title="Build UI", runs=1, **fields)
+                    label, detail = task_stats.task_status(job)
+                    self.assertEqual(label, status)
+                    self.assertIn(why, detail.casefold())
+                    report = task_stats.report(job)
+                    self.assertIn(label, report)
+                    self.assertIn(detail, report)
+                    self.assertNotIn("Review the completed work", report)
+        for job in (dict(testCommand="pytest",testResult="Passed"),
+                    dict(webCheck="auto",webFailed=False,webReport="A report")):
+            self.assertEqual(task_stats.task_status(dict(state="Done", **job))[0], review.DONE)
+        for job in (dict(webCheck="auto",webReport="Passed"),
+                    dict(webCheck="auto",webReport="Passed",webFailed=None),
+                    dict(testCommand="pytest",testResult="Unknown")):
+            self.assertEqual(task_stats.task_status(dict(state="Done", **job))[0], review.TESTING)
+
+    def test_stale_checks_cannot_relabel_retries_waits_owner_holds_or_limits(self):
+        for fields in (dict(state="Running"), dict(state="Queued",testRepairPending=True),
+                       dict(state="Waiting",waitReason="Waiting for allowance"),
+                       dict(state="Paused", ownerHold=True), dict(state="Paused",limitReason="Token limit")):
+            with self.subTest(fields):
+                job = dict(testResult="Failed", testFailed=True, webFailed=True, **fields)
+                self.assertEqual(task_stats.task_status(job)[0], fields["state"])
+
+    def test_only_a_broken_prerequisite_is_a_blocker_for_a_waiting_job(self):
+        job = dict(profile="p", state="Waiting", dependsOn=["first"], auto=True)
+        for before in ("Running", "Waiting", "Queued", "Paused", "Done", "Failed", "Missing"):
+            with self.subTest(before):
+                jobs = {} if before == "Missing" else {"first":dict(profile="p",title="Build",state=before)}
+                label, detail = task_stats.task_status(job, jobs)
+                if before in ("Failed","Missing"):
+                    self.assertEqual(label, "Blocked")
+                    self.assertIn("Build" if jobs else "Missing prerequisite", detail)
+                else:
+                    self.assertEqual(label, "Waiting")
+        self.assertNotEqual(task_stats.task_status(dict(job, dependsOn=[], waitReason="Missing prerequisite"))[0],
+                            "Blocked")
+        for hold in ("Waiting for allowance", "Task Codex token limit reached", "Auto off · choose Run once"):
+            with self.subTest(hold=hold):
+                self.assertEqual(task_stats.task_status(dict(job,waitReason=hold), {})[0],"Waiting")
+        failed = dict(profile="p", title="Check", state="Review",testResult="Failed",testFailed=True)
+        self.assertEqual(task_stats.task_status(job,{"first":failed})[0],"Blocked")
+        failed.update(testResult="", testFailed=True)
+        self.assertEqual(task_stats.task_status(job,{"first":failed})[0],"Waiting")
+
+    def test_current_blocker_context_stays_in_projects_while_work_is_scheduled(self):
+        rec = self.read("Release remains blocked by firmware review.\n- [x] Build\n- [ ] Verify")
+        f = str(self.folder)
+        for state in ("Done","Paused","Queued","Running"):
+            with self.subTest(state):
+                row = dict(manual=[], status=state, evidence=[], folders=[f], jobs=[dict(state=state)],
+                           inProgress=state=="Running", remaining=[])
+                review.summaries(row,{f:rec})
+                self.assertEqual(row["checklistStatus"], "Blocked")
+                self.assertIn("firmware review", row["checklistDetail"])
+                self.assertIn(rec.name, row["checklistDetail"])
+                self.assertIn("firmware review", row["next"])
+                self.assertEqual(row["progress"], (1,2,"Project file"))
+                self.assertEqual(row["inProgress"], state == "Running")
+
+    def test_blocker_context_prioritises_the_gate_and_ignores_inline_control_text(self):
+        rec = self.read("- [ ] Owner approval\n- [ ] Blocked by damaged hardware")
+        f = str(self.folder)
+        row = dict(manual=[], status="Queued", evidence=[], folders=[f], jobs=[dict(state="Queued")],
+                   inProgress=False, remaining=[])
+        review.summaries(row,{f:rec})
+        self.assertIn("damaged hardware", row["next"])
+        unsafe = self.read("Release remains blocked by \u202einvisible text.\n- [x] Finished")
+        self.assertNotIn("invisible", unsafe.context)
 
     def test_categories_partial_testing_approval_and_completed(self):
         for text,status in (("Fix code",review.PARTIAL),("Manual acceptance",review.TESTING),

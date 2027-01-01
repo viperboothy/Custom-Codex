@@ -3,18 +3,18 @@ from pathlib import Path
 import re
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QCheckBox, QDoubleSpinBox, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
                                 QFileDialog, QSlider, QSpinBox, QButtonGroup, QProgressBar, QStackedWidget, QWidget)
 
 from api_usage import BILLING_URL, USAGE_URL, credit_amount
 from codex_bridge import daemon
 from credit_link import TAB_URL, export_extension
 from inventory import checklist
-from locations import HOME, MAC, WINDOWS, VERSION, STATE
+from locations import BUILD_LABEL, HOME, MAC, WINDOWS, VERSION, STATE
 from routing import FALLBACKS, FOLDER_OPTIONS, PAID_RULES, PRIORITIES, balance
 from shortcuts import menu_entry, startup_file, set_startup
 from secure_store import StorageError, STORE_NAME
-from ui_parts import Combo, Dialog, button, col, label, line, message, now_text, panel, row, separator, text_area
+from ui_parts import Combo, Dialog, button, col, label, line, message, now_text, panel, row, scroller, separator, text_area
 from workspace import helper
 
 UNCHECKED = Qt.CheckState.Unchecked
@@ -574,36 +574,375 @@ class Access(Dialog):
                             screen=self.screen.isChecked(), input=self.input.isChecked()))
 
 
+class ModelDefault(Dialog):
+    """Default for new chats only. Linked tasks keep their own choices."""
+    def __init__(self, home):
+        from model_ui import ModelPicker
+        super().__init__(home, "New chat defaults", 545)
+        self.ws = home.ws
+        self.profile = home.state["settings"]["profile"]
+        settings = self.ws.settings.get("defaultChatModel", {})
+        self.before = settings.get(self.profile)
+        self.hint(f"New Codex chats in {self.profile} use this model, reasoning effort and speed. "
+                  "Existing conversations, linked tasks and API choices are unchanged.")
+        self.picker = ModelPicker()
+        self.picker.refresh(home.state, initial=self.before)
+        self.body.addWidget(self.picker)
+        self.hint("Faster speeds can consume more allowance. Choose Auto to follow your profile.")
+        self.actions.insertWidget(0, button("Use profile settings", lambda: self.picker.refresh(
+            home.state, initial=dict(model="", effort="")), "link"))
+
+    def apply(self):
+        choice = self.picker.value()
+        with self.ws.lock:
+            settings = self.ws.settings
+            before = settings.get("defaultChatModel", {})
+            if (self.ws.closing or self.ws.account_changed or self.ws.deleting or self.ws.maintenance or
+                    settings["profile"] != self.profile or before.get(self.profile) != self.before):
+                raise ValueError("Settings changed. Reopen the current profile before saving.")
+            self.ws.model_choice(**choice)
+            changes = dict(before)
+            if any(choice.values()):
+                changes[self.profile] = choice
+            else:
+                changes.pop(self.profile, None)
+            if changes != before:
+                save_display(self.ws, {"defaultChatModel": changes})
+
+
+def save_display(ws, changes):
+    """Only persist controls that changed. An unrelated save must leave drafts and queue state untouched."""
+    with ws.lock:
+        if ws.closing or ws.account_changed or ws.deleting or ws.maintenance:
+            raise ValueError("Reopen Settings when the current operation finishes.")
+        original = {k: ws.settings[k] for k in changes if k in ws.settings}
+        ws.settings.update(changes)
+        try:
+            ws.save()
+        except Exception:
+            for key in changes:
+                ws.settings.pop(key, None)
+            ws.settings.update(original)
+            raise
+
+
 class Preferences(Dialog):
-    """Local app preferences. Account, billing and update controls have dedicated homes."""
-    def __init__(self, parent):
-        super().__init__(parent, "Settings", 510)
-        self.ws = parent.ws
+    """A searchable directory of local preferences and the existing operational dialogs."""
+    timestamp_choices = ("off", "relative", "exact")
+
+    def __init__(self, parent, page="General"):
+        super().__init__(parent, "Settings", 685, action="Save changes")
+        self.home, self.ws = parent, parent.ws
         self.settings = settings = parent.state["settings"]
+        self.profile = settings["profile"]
+        screen = self.screen().availableGeometry()
+        self.resize(min(840, screen.width() - 40), min(675, screen.height() - 58))
+        left = col(gap=8)
+        self.search = line("Find a setting")
+        self.search.setMaximumWidth(210)
+        self.sections = QListWidget()
+        self.sections.setObjectName("packages")
+        self.sections.setAccessibleName("Settings categories")
+        self.sections.setMinimumWidth(192)
+        self.sections.setMaximumWidth(210)
+        self.sections.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.sections.setUniformItemSizes(True)
+        left.addWidget(self.search)
+        left.addWidget(self.sections, 1)
+        self.pages = QStackedWidget()
+        self.body.addLayout(row(left, (self.pages, 1), gap=18), 1)
+        self.pages_by_name = {}
+        self.keys = []
+        self.actions.insertWidget(0, label("Separate windows save their own changes.", "muted", wrap=True), 1)
+        self.create_pages()
+        empty = label("No settings match your search. Try another word or clear the search.", "muted", wrap=True)
+        self.pages.addWidget(empty)
+        self.sections.currentRowChanged.connect(self.show_section)
+        self.search.textChanged.connect(self.filter)
+        self.search.returnPressed.connect(self.sections.setFocus)
+        self.sections.setCurrentRow(self.pages_by_name.get(page, 0))
+        self.before = self.display_options()
+
+    def page(self, title, keywords):
+        self.pages_by_name[title] = len(self.keys)
+        self.keys.append((title + " " + keywords).casefold())
+        self.sections.addItem(title)
+        widget, content = panel("card", pad=17, gap=12)
+        content.addWidget(label(title, "brand"))
+        content.addWidget(separator())
+        self.pages.addWidget(scroller(widget))
+        return content
+
+    @staticmethod
+    def option(body, control, info):
+        body.addLayout(row(control, 1))
+        body.addWidget(label(info, "muted", wrap=True))
+        return control
+
+    def checked(self, body, name, key, info, default=False):
+        control = QCheckBox(name)
+        control.setChecked(bool(self.settings.get(key, default)))
+        return self.option(body, control, info)
+
+    def launch(self, body, title, callback, info):
+        return self.option(body, button(title + "…", callback, "compact"), info)
+
+    def create_pages(self):
         import appearance
-        self.theme = Combo("Theme", appearance.OPTIONS, appearance.preference())
-        self.body.addLayout(row(label("Appearance", "subhead"), 1, (self.theme, 2)))
-        self.body.addWidget(separator())
-        self.body.addWidget(label("Notifications & projects", "brand"))
-        self.notify = QCheckBox("Show desktop notifications")
-        self.notify.setChecked(settings["notify"])
-        self.archived = QCheckBox("Include archived chats in Projects")
-        self.archived.setChecked(settings.get("archived", False))
-        self.body.addWidget(self.notify)
-        self.body.addWidget(self.archived)
-        self.body.addWidget(separator())
-        self.body.addWidget(label("On this computer", "brand"))
-        self.start = QCheckBox("Open in the background when I sign in")
+        from approval_ui import ApprovalCentre
+        from queue_policy import MAX_RUNNING
+        from queue_settings import Schedule
+        from recovery_ui import RecoveryCopies
+        from support_ui import Diagnostics, Report, WhatsNew
+
+        home = self.home
+        panel = self.page("General", "startup start launch background sign in login menu shortcut projects archived")
+        self.start = self.option(panel, QCheckBox("Open in the background when I sign in"),
+                                 "Automatic starts need a remembered account, an enabled queue and an awake computer.")
         self.start.setChecked(startup_file().is_file())
-        self.body.addWidget(self.start)
-        self.hint("Automatic starts need a remembered account, an enabled queue and an awake computer.")
         if not MAC:
-            self.body.addLayout(row(button("Add to application menu", self.create_link, "compact"), 1))
-        self.body.addWidget(separator())
-        self.body.addWidget(label(f"Custom Codex {VERSION}  ·  Independent desktop client", "subhead"))
-        location = label("Local data  ·  " + str(self.ws.file.parent), "muted", wrap=True, selectable=True)
-        location.setToolTip("Saved tasks, settings and conversation events for this computer")
-        self.body.addWidget(location)
+            self.launch(panel, "Add to application menu", self.create_link,
+                        "Create a shortcut for this installation on this computer.")
+        self.archived = self.checked(panel, "Include archived chats in Projects", "archived",
+                                     "Also show archived conversations on the project dashboard.")
+        panel.addStretch(1)
+
+        panel = self.page("Appearance", "theme dark light system compact spacing density steam deck")
+        self.theme = Combo("Theme", appearance.OPTIONS, appearance.preference())
+        panel.addLayout(row(label("Theme", "subhead"), (self.theme, 1)))
+        self.compact = self.checked(panel, "Compact mode", "compactMode",
+                                     "Reduce spacing and hide secondary captions for more working space.")
+        panel.addStretch(1)
+
+        panel = self.page("Chat", "drafts timestamps exact relative time duration timers suggestions notes memory messages")
+        panel.addWidget(label("Message timestamps", "subhead"))
+        self.timestamps = QButtonGroup(self)
+        strip = row(gap=4)
+        for i, name in enumerate(("Off", "Relative", "Exact")):
+            control = QPushButton(name)
+            control.setObjectName("nav")
+            control.setAutoDefault(False)
+            control.setCursor(Qt.CursorShape.PointingHandCursor)
+            control.setCheckable(True)
+            self.timestamps.addButton(control, i)
+            strip.addWidget(control)
+        saved = self.settings.get("chatTimestamps")
+        self.timestamps.button(self.timestamp_choices.index(saved) if saved in self.timestamp_choices else 0).setChecked(True)
+        panel.addLayout(strip)
+        self.timers = self.checked(panel, "Show live timers in Chat and Queue", "showTimers",
+                                    "Show elapsed time beside a running reply or task.", True)
+        self.drafts = self.checked(panel, "Save unsent text drafts on this computer", "persistDrafts",
+                                    "Drafts are local plain text. Attachments stay in memory. "
+                                    "Turning this off removes the saved drafts.")
+        self.suggest = self.checked(panel, "Suggest memories", "suggestMemory",
+                                     "Review suggested preferences before anything is saved.", True)
+        panel.addStretch(1)
+
+        panel = self.page("Queue", "time quiet working hours schedule daily limits maximum simultaneous tasks running parallel select multiple block shared chat blocked status")
+        self.parallel = QSpinBox()
+        self.parallel.setAccessibleName("Maximum simultaneous queue tasks")
+        self.parallel.setRange(1, MAX_RUNNING)
+        self.parallel.setValue(self.settings["maxRunning"])
+        panel.addLayout(row(label("Maximum running tasks", "subhead"), 1, self.parallel))
+        panel.addWidget(label("Raising this limit can start more eligible tasks. Lowering it lets active turns finish.",
+                              "muted", wrap=True))
+        self.launch(panel, "Schedule and limits", lambda: home.dialog(Schedule),
+                    "Set quiet hours and daily limits for included Codex usage and paid work.")
+        panel.addWidget(label("Choose tasks to run", "subhead"))
+        panel.addWidget(label("In Queue, choose Select tasks. Tick individual rows or use Select block. "
+                              "Queue selected holds them for later. Start selected opens a review. "
+                              "In Projects, choose Select queue tasks for one project.",
+                              "muted", wrap=True))
+        panel.addWidget(label("Share a conversation", "subhead"))
+        panel.addWidget(label("Choose two or more new Codex only tasks in the same project and folder. "
+                              "In Start selected, or Review selected while paused, tick Use one shared chat. "
+                              "Later tasks can see earlier messages. Each task keeps its own limits and approvals.",
+                              "muted", wrap=True))
+        panel.addWidget(label("Select a blocked task in Queue for the reason. "
+                              "Open Projects to check the whole project and any release hold.", "muted", wrap=True))
+        panel.addStretch(1)
+
+        panel = self.page("Models", "default speed fast ultrafast auto reasoning effort API skills")
+        self.launch(panel, "New chat defaults", lambda: home.dialog(ModelDefault),
+                    "Choose the model, reasoning effort and speed for new conversations in this profile.")
+        self.launch(panel, "Skills manager", lambda: home.chat.open_skills(),
+                    "Review available skills and manage local instructions.")
+        self.launch(panel, "API settings", lambda: home.dialog(Billing),
+                    "Manage the paid API model separately from included Codex usage.")
+        panel.addStretch(1)
+
+        panel = self.page("Accounts", "profile sign in log out disconnect switch workspace")
+        panel.addWidget(label(self.profile, "subhead", wrap=True))
+        panel.addWidget(label("   ·   ".join(filter(None, (self.ws.owner.email, self.ws.owner.workspace,
+                                                            self.ws.owner.plan))), "muted", wrap=True))
+        self.launch(panel, "Manage profiles", self.manage_profiles,
+                    "Select a local profile in Sync. Use Account on the toolbar to disconnect, sign out or quit.")
+        panel.addStretch(1)
+
+        panel = self.page("Usage & Billing", "codex left allowance reserve credit reader cost report access key budget spending api")
+        self.launch(panel, "Codex allowance", home.usage_details, "View current usage windows and reset times.")
+        self.launch(panel, "Personal reserve", lambda: home.dialog(Reserve),
+                    "Keep a percentage of included Codex usage for yourself.")
+        self.launch(panel, "API access", lambda: home.dialog(Billing), "Manage API keys, spending limits and cost reports.")
+        self.launch(panel, "API credit", lambda: home.dialog(Credit), "Review the local balance and reader settings.")
+        panel.addStretch(1)
+
+        panel = self.page("Permissions", "saved commands folders approval history policy requests timeout")
+        self.launch(panel, "Saved commands", lambda: home.dialog(ApprovalCentre, None, "rules"),
+                    "Review, disable or forget saved command permissions.")
+        self.launch(panel, "Folder preferences", lambda: home.dialog(ApprovalCentre, None, "folder"),
+                    "Choose when to ask for approval and how long to wait.")
+        self.launch(panel, "Decision history", lambda: home.dialog(ApprovalCentre, None, "history"),
+                    "Review recent decisions for this profile.")
+        panel.addStretch(1)
+
+        panel = self.page("Notifications", "alerts timer threshold duration desktop missed warnings")
+        self.notify = self.checked(panel, "Show desktop notifications", "notify",
+                                    "Show task notices on this desktop. Local history remains available when off.", True)
+        self.duration = QSpinBox()
+        self.duration.setRange(0, 10080)
+        self.duration.setSuffix(" min")
+        self.duration.setSpecialValueText("Off")
+        self.duration.setAccessibleName("Duration alert in minutes")
+        self.duration.setValue(self.settings.get("durationAlert", 0))
+        panel.addLayout(row(label("Duration alert", "subhead"), 1, self.duration))
+        panel.addWidget(label("Remind me once when a task turn or direct reply has run this long, including waits.",
+                              "muted", wrap=True))
+        self.launch(panel, "Notification centre", self.open_notifications,
+                    "Find missed alerts and open the relevant task or setting.")
+        panel.addStretch(1)
+
+        panel = self.page("Synchronisation", "sync local apps conversations projects brief files import")
+        self.launch(panel, "Sync", self.manage_profiles,
+                    "Choose how this app follows local Codex conversations. Manage profile and project brief links.")
+        panel.addStretch(1)
+
+        panel = self.page("Desktop Tools", "access screenshot application controls click permissions approval")
+        self.launch(panel, "Desktop permissions", lambda: home.dialog(Access),
+                    "Choose local apps and control access and screenshot sharing separately. "
+                    "Actions still require approval.")
+        panel.addStretch(1)
+
+        panel = self.page("Keyboard", "shortcuts keys hotkey fullscreen focus sidebar collapse search")
+        for action, shortcut in (("Projects, Queue, Activity, Chat", "Ctrl+1, 2, 3, 4"),
+                                 ("New conversation or task", "Ctrl+N"), ("Refresh", "Ctrl+R"),
+                                 ("Settings", "Ctrl+,"), ("Help and support", "F1"),
+                                 ("Full screen", "F11"), ("Find in Chat", "Ctrl+F"),
+                                 ("Select eligible tasks in Queue", "Ctrl+A"),
+                                 ("Toggle a task in selection mode", "Space"),
+                                 ("Review a project block in Queue", "Ctrl+Enter"),
+                                 ("Leave task selection", "Esc"),
+                                 ("Review context in Chat", "Ctrl+Space"),
+                                 ("Show or hide chat list", "Ctrl+B"), ("Focus mode in Chat", "Ctrl+Shift+F"),
+                                 ("Send message", "Enter"), ("New line", "Shift+Enter")):
+            panel.addLayout(row(label(action), 1, label(shortcut, "positive")))
+        if MAC:
+            panel.addWidget(label("On macOS, use Command in place of Ctrl.", "muted", wrap=True))
+        panel.addStretch(1)
+
+        panel = self.page("Storage", "local data path files backups restore queue recovery copies")
+        panel.addWidget(label("Account data", "subhead"))
+        panel.addWidget(label(str(self.ws.file.parent), "muted", wrap=True, selectable=True))
+        self.launch(panel, "Queue recovery", lambda: home.dialog(RecoveryCopies),
+                    "Review or restore saved queue copies. Project files and chat history are separate.")
+        panel.addStretch(1)
+
+        self.update_page = self.page("Updates", "application check automatic release channel notes software installed programs version history")
+
+        panel = self.page("Help & Support", "report bug feature suggestion feedback diagnostics health export local screenshot")
+        self.launch(panel, "Report a bug", lambda: home.dialog(Report),
+                    "Describe a problem and preview a local report. Nothing is submitted automatically.")
+        self.launch(panel, "Suggest a feature", lambda: home.dialog(Report, True),
+                    "Create an editable Markdown feature request on this computer.")
+        self.launch(panel, "Run diagnostics", lambda: home.dialog(Diagnostics),
+                    "Check the application and export a sanitised technical summary.")
+        panel.addStretch(1)
+
+        panel = self.page("About", "version build what’s new what's changed release notes")
+        panel.addWidget(label(f"Custom Codex {VERSION}  ·  {BUILD_LABEL}", "subhead", wrap=True))
+        panel.addWidget(label("Independent desktop client for local Codex projects.", "muted", wrap=True))
+        self.launch(panel, "What’s new", lambda: home.dialog(WhatsNew),
+                    "Read the release highlights and full local notes.")
+        panel.addStretch(1)
+
+    def show_section(self, index):
+        self.pages.setCurrentIndex(index if index >= 0 else len(self.keys))
+        if index != self.pages_by_name["Updates"]:
+            return
+        from updates_ui import show_history, updater
+        if not hasattr(self, "update_status"):
+            self.update_status = label("", "muted", wrap=True)
+            self.update_page.addWidget(self.update_status)
+            self.launch(self.update_page, "Application updates", self.app_updates,
+                        "Check now, review release notes and configure automatic checks and release channels.")
+            self.launch(self.update_page, "Installed programs", self.program_updates,
+                        "Review and update individual installed programs with the system package manager.")
+            self.launch(self.update_page, "Update history", lambda: show_history(self, updater(), self.ws.file),
+                        "Review application checks, restart preparations and program updates for this account.")
+            self.update_page.addStretch(1)
+        self.describe_updates()
+
+    def describe_updates(self):
+        from software_ui import last_program_check
+        from updates_ui import last_check_text, updater
+        monitor = self.home.host.updates
+        status = ("Ready to restart   " + monitor.prepared if monitor.prepared else
+                  "Available   " + monitor.offer[1].release if monitor.offer else "No pending update")
+        self.update_status.setText(f"Installed   {VERSION}   ·   {status}\n" + last_check_text(updater())
+                                   + "\n" + last_program_check(self.ws.file))
+
+    def program_updates(self):
+        from software_ui import SoftwareUpdates
+        self.home.dialog(SoftwareUpdates)
+        self.describe_updates()
+
+    def app_updates(self):
+        from updates_ui import UpdateDialog
+        self.home.dialog(UpdateDialog)
+        self.describe_updates()
+
+    def filter(self, query):
+        terms = query.casefold().split()
+        matches = []
+        for index, key in enumerate(self.keys):
+            show = all(term in key for term in terms)
+            self.sections.item(index).setHidden(not show)
+            if show:
+                matches.append(index)
+        if self.sections.currentRow() not in matches:
+            self.sections.setCurrentRow(matches[0] if matches else -1)
+
+    def open_notifications(self):
+        from notifications_ui import NotificationCentre
+        if self.changed() and not message(self, "Save settings first?",
+                                          "Save changes before leaving Settings.", "Save and open"):
+            return
+        self.save()
+        if self.result():
+            self.home.refresh()
+            self.home.dialog(NotificationCentre)
+
+    def manage_profiles(self):
+        if self.changed():
+            self.error.setText("Save or cancel your changes before switching profiles.")
+            self.error.show()
+            return
+        self.home.sync_apps()
+        if self.profile != self.ws.settings["profile"]:
+            self.reject()
+
+    def display_options(self):
+        return dict(chatTimestamps=self.timestamp_choices[self.timestamps.checkedId()],
+                    persistDrafts=self.drafts.isChecked(), compactMode=self.compact.isChecked(),
+                    suggestMemory=self.suggest.isChecked(), showTimers=self.timers.isChecked(),
+                    durationAlert=self.duration.value())
+
+    def changed(self):
+        import appearance
+        return (self.display_options() != self.before or self.parallel.value() != self.settings["maxRunning"]
+                or self.theme.currentData() != appearance.preference() or self.start.isChecked() != startup_file().is_file()
+                or self.notify.isChecked() != self.settings["notify"]
+                or self.archived.isChecked() != self.settings.get("archived", False))
 
     def create_link(self):
         try:
@@ -616,6 +955,12 @@ class Preferences(Dialog):
     def apply(self):
         settings = self.settings
         import appearance
+        if self.profile != self.ws.settings["profile"]:
+            raise ValueError("The profile changed. Reopen Settings before saving.")
+        if self.parallel.value() != settings["maxRunning"]:
+            if settings["maxRunning"] != self.ws.settings["maxRunning"]:
+                raise ValueError("The queue limit changed. Reopen Settings before saving.")
+            self.ws.change(dict(op="queue_policy", maxRunning=self.parallel.value()))
         if self.theme.currentData() != appearance.preference():
             appearance.set_mode(self.theme.currentData())
         if self.start.isChecked() != startup_file().is_file():
@@ -627,6 +972,14 @@ class Preferences(Dialog):
             self.ws.change(dict(op="notifications", value=self.notify.isChecked()))
         if self.archived.isChecked() != settings.get("archived", False):
             self.ws.change(dict(op="archived", value=self.archived.isChecked()))
+        options = self.display_options()
+        changes = {key: value for key, value in options.items() if self.before[key] != value}
+        if changes:
+            save_display(self.ws, changes)
+            if "persistDrafts" in changes:
+                self.home.chat.privacy_changed()
+            if "compactMode" in changes:
+                self.home.apply_density()
 
 
 def confirm_api(parent, folders, fallback, shared=False):

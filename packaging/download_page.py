@@ -53,7 +53,7 @@ def make_page():
     patch = PREFIX + "Update.zip"
     update_link = (f'<p class="notice"><b>Already using Custom Codex?</b> <a download href="{patch}">'
                    'Download the signed update ZIP</a>. Leave the ZIP intact, then select its folder in '
-                   '<b>Updates</b> in the footer. From 3.0.2 you can also check GitHub Releases.</p>'
+                   '<b>Settings → Updates → Application updates</b>. Earlier builds may show Updates in the footer.</p>'
                    if (OUTPUT / patch).is_file() else "")
     for title, instructions, choices in DESKTOP:
         html = "<article><h2>" + title + "</h2><p>" + instructions + "</p>"
@@ -88,7 +88,13 @@ def make_page():
 <li>For background work, select an existing project or add a folder. Choose <b>Continue in queue</b> or <b>New task here</b> and review the instructions.</li>
 <li>Choose manual start or <b>Run and auto-resume</b>, then click <b>Queue task</b>. For an active chat, use <b>Queue for later</b> and start it manually after the current turn ends.</li>
 <li>Keep the computer awake and the app running. You can enable background launch in Settings.</li></ol></details>
-<details open><summary>New in 3.0.6 · Speed and linked chats</summary>
+<details open><summary>New in {VERSION} · Local development preview</summary>
+<p>Reopen a chat at the latest message, search earlier history and guide a supported active turn. Review plans,
+questions and activity, or use a separate read-only side conversation. Find updates and local support under Settings.</p>
+<p>Projects now includes a roadmap with approval, evidence and verification. Keep jobs within a combined budget
+and review assignments before independent workers start. Preview local files, skills and reports beside your work.</p>
+</details>
+<details><summary>Earlier in 3.0.6 · Speed and linked chats</summary>
 <p>Choose <b>Speed</b> beside Model and Effort in Chat, New task, Task settings or the project wizard. Auto can keep a chat’s last speed. Select Standard to turn off faster modes. Fast and Ultrafast appear for supporting profiles and models and can use more allowance.</p>
 <figure><img loading="lazy" src="{inline(HERE/'speed.png')}" alt="Speed choices in a sample chat"><figcaption>Speed changes how quickly a reply is generated. Effort changes how much reasoning the model uses.</figcaption></figure>
 <p>Opening a linked chat from Projects, the sidebar or Queue now shows the task’s choices. Draft changes stay separate. Use <b>Queue settings</b> to compare or copy the task’s choices.</p>
@@ -108,7 +114,7 @@ def make_page():
 <figure><img loading="lazy" src="{inline(HERE/'schedule.png')}" alt="Optional overnight schedule and daily queue limits"><figcaption>Example settings with all three optional limits enabled.</figcaption></figure>
 </details>
 <details><summary>Settings and account</summary>
-<p>Choose <b>Settings</b> for appearance, notifications, archived chats and startup. <b>Account → Profile</b> opens the shared profile picker in Sync. Find Custom Codex and installed-program updates together under <b>Updates</b>.</p>
+<p>Choose <b>Settings</b> for appearance, notifications, archived chats and startup. <b>Account → Profile</b> opens the shared profile picker in Sync. Find Custom Codex and installed-program updates together under <b>Settings → Updates</b>.</p>
 <figure><img loading="lazy" src="{inline(HERE/'settings.png')}" alt="Settings with one theme picker and startup controls"><figcaption>App preferences and the local data location.</figcaption></figure>
 <figure><img loading="lazy" src="{inline(HERE/'account.png')}" alt="Account menu showing a sample account, profile and session controls"><figcaption>Disconnect just this app or sign out of the Codex profile on this computer.</figcaption></figure></details>
 <details><summary>Earlier in 3.0.3 · Check progress and update software</summary>
@@ -156,7 +162,7 @@ def make_page():
 <p><b>Upgrading to 3.0?</b> The full desktop download includes the browser engine. The smaller signed code update needs a compatible installation and cannot install a new runtime. Save drafts and pause active work before replacing an older download.</p>
 <p>In 3.0.2, choose <b>Settings → Application updates → GitHub Releases</b>. Paste a public repository URL or enter <code>owner/repository</code>. Choose <b>Stable only</b> or include prereleases. Save the source to remember it. Use <b>Check now</b> to verify the matching signed update ZIP. Automatic notifications and preparing updates while idle are optional. The example below uses a fictional repository.</p>
 <figure style="max-width:580px"><img loading="lazy" src="{inline(HERE/'github.png')}" alt="GitHub Releases selected in Application updates"><figcaption>Use a repository that publishes signed Custom Codex updates</figcaption></figure>
-<p>Use <b>Updates</b> in the footer to select a folder for intact signed update ZIPs. In version 3.0, select <b>Check now → Update safely</b> to prepare a verified queue copy before restarting. Review saved work before enabling the queue. Use <b>Run once</b> to continue a paused task.</p>
+<p>Use <b>Settings → Updates → Application updates</b> to select a folder for intact signed update ZIPs. In version 3.0, select <b>Check now → Update safely</b> to prepare a verified queue copy before restarting. Review saved work before enabling the queue. Use <b>Run once</b> to continue a paused task.</p>
 <p><b>Queue recovery</b> saves local copies of prompts, events, project settings and links. Restore holds unfinished tasks for review. Back up your source files and Codex conversations separately.</p></details>
 <details><summary>Folder allowance and continuous development</summary>
 <p><b>Project health → API budget</b> sets optional per-folder daily and monthly limits in USD. They use estimated text costs in this app and reset on UTC boundaries. A turn can run past a limit. Review model prices first. Missing prices pause paid work. These limits also block paid media and Research in this folder. A limit never grants paid permission.</p>

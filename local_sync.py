@@ -73,6 +73,8 @@ def link_folder(ws, project, request_id=None):
         added.remove(folder)
         if old in settings["checklists"]:
             settings["checklists"][key] = settings["checklists"].pop(old)
+        if old in settings.get("roadmaps", {}):
+            settings["roadmaps"][key] = settings["roadmaps"].pop(old)
         if old in settings.get("briefs", {}):
             settings["briefs"][key] = settings["briefs"].pop(old)
         prefs = settings.get("chatLibrary", {}).get(profile, {})
@@ -95,6 +97,11 @@ def link_folder(ws, project, request_id=None):
         for j in jobs:
             if j.get("queueProject") == old:
                 j["queueProject"] = key
+            if j.get("sharedChat", {}).get("project") == old:
+                j["sharedChat"]["project"] = key
+                # A paused shared conversation still needs its reviewed local assignment.
+                if j["thread"] and j["state"] != "Done":
+                    overrides[j["thread"]] = ident
             if j["profile"] != profile:
                 continue
             if j.get("continuous") == old:

@@ -14,10 +14,15 @@ from notices import SOURCES, WEB_NOTICES, browser_notices
 
 ROOT = HERE.parent
 STAGE = CACHE / "stage"
-APP_FILES = """queue_blocks.py queue_settings.py queue_policy.py approval_policy.py approval_ui.py task_control.py task_panel.py task_stats.py task_limits.py
+APP_FILES = """queue_blocks.py queue_selection.py shared_chat.py queue_settings.py queue_policy.py approval_policy.py approval_ui.py task_control.py task_panel.py task_stats.py task_limits.py
 software_updates.py software_ui.py project_review.py review_ui.py project_builds.py build_launcher.py builds_ui.py
 system_usage.py monitor_ui.py recovery.py recovery_ui.py release_plan.py
 web_preview.py browser_engine.py browser_probe.js browser_step.js
+browser_surface.py output_data.py outputs_ui.py prototype_ui.py
+chat_state.py transcript_ui.py local_undo.py message_tools.py local_context.py context_ui.py
+live_control.py live_ui.py side_session.py side_chat.py
+local_health.py notifications_ui.py support_ui.py research_ui.py release_notes.json
+roadmap.py roadmap_files.py roadmap_ui.py roadmap_work.py
 appearance.py browser_window.py check_controls.py dev_server.py project_health.py project_history.py project_spend.py run_checks.py web_reports.py
 sync_center.py handoff.py project_brief.py local_sync.py project_setup.py project_wizard.py attachments.py chat_context.py chat_sync.py chat_tools_ui.py media_api.py media_ui.py speech.py
 updates.py updates_ui.py github_updates.py update_key.py chat_ui.py conversation.py credit_link.py credit_manifest.json credit_worker.js credit_reader.user.js credit_setup.html credit_setup.js
@@ -189,7 +194,7 @@ def stage(target, update=False):
         exe.parent.mkdir(exist_ok=True)
         info = dict(CFBundleName="Custom Codex", CFBundleDisplayName="Custom Codex",
                     CFBundleExecutable=exe.name, CFBundleIdentifier="local.customcodex.desktop",
-                    CFBundleVersion="3.0.6", CFBundleShortVersionString="3.0.6",
+                    CFBundleVersion="4.0.0", CFBundleShortVersionString="4.0.0",
                     CFBundlePackageType="APPL", CFBundleIconFile="CustomCodex.icns",
                     NSHighResolutionCapable=True, LSMinimumSystemVersion="13.0",
                     NSMicrophoneUsageDescription="Record a message only when you select Record in Chat.",

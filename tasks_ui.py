@@ -4,13 +4,15 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QBoxLayout, QButtonGroup, QCheckBox, QDialog, QFileDialog, QLabel, QWidget
 
-from inventory import clean_text, indexed_rows, folder_project, project_roots
+from inventory import clean_text, indexed_rows, folder_project, project_roots, queue_owners
 from locations import HOME
 from model_ui import ModelPicker, TaskModel
 from models import SPEED_NAMES
 from queue_blocks import QueueTable, project_groups
+from queue_selection import StartReview
 from task_panel import LimitChoice, TaskLimits
 import task_limits
+import task_stats
 import queue_policy
 from queue_settings import Schedule
 from routing import FOLDER_OPTIONS, PAID_RULES, PRIORITIES, checklist_billing, project_rule, sort_group
@@ -97,6 +99,8 @@ class AssignProject(Dialog):
         choice = self.project.currentData()
         key = (None if choice == FOLLOW else job["profile"] + "/folder/" + job["folder"]
                if choice == TRACK else choice)
+        undo = self.home.chat.undo
+        before = undo.assignment(job["profile"], job["thread"], job["id"])
         self.home.ws.change(dict(op="queue_project", id=job["id"], profile=job["profile"],
                                  folder=job["folder"], expected=job.get("queueProject"),
                                  queueProject=key, track=choice == TRACK))
@@ -105,6 +109,8 @@ class AssignProject(Dialog):
         self.home.note(("Task and chat assigned." if job.get("thread") else
                         "Task assigned. Its new chat will join this project.") if key else
                        "Queue link updated. Chat assignment kept.")
+        if self.home.ws.settings["profile"] == job["profile"]:
+            undo.moved_chat(job["profile"], job["thread"], before, job["id"])
 
 
 class TaskOptions(Dialog):
@@ -631,9 +637,14 @@ class QueuePage(QWidget):
                            label("Max running", "muted"), self.parallel, self.schedule, self.drain, self.enabled, gap=7))
         self.view = button("Project blocks ▾", self.view_menu, "compact",
                            "Group tasks by project or show one priority list. Collapsing a project never pauses it.")
-        left.addLayout(row(*self.filter_by.values(), self.view, self.upcoming, (self.next_line, 1), gap=6))
+        self.select_tasks = button("Select tasks", self.toggle_selection, "compact",
+                                   "Select tasks to queue or start together. Ctrl or Shift click also works.")
+        self.select_tasks.setCheckable(True)
+        left.addLayout(row(*self.filter_by.values(), self.view, self.select_tasks,
+                           self.upcoming, (self.next_line, 1), gap=6))
         self.table = QueueTable(home.ws.file)
         self.table.view_changed.connect(self.view_label)
+        self.table.start_block.connect(self.start_block)
         self.view_label()
         self.table.setMinimumHeight(110)
         self.table.chosen.connect(self.pick)
@@ -652,7 +663,22 @@ class QueuePage(QWidget):
         self.rule = button("Rules", self.rules, "compact")
         self.remove = button("Remove", lambda: self.act("remove"), "compact")
         self.tools = [self.run, self.pause, self.auto, self.up, self.down, self.rule, self.remove]
-        left.addLayout(row(*self.tools, self.more_actions, 1, self.model, gap=4))
+        self.single_bar = QWidget()
+        self.single_bar.setLayout(row(*self.tools, self.more_actions, 1, self.model, gap=4))
+        left.addWidget(self.single_bar)
+        self.batch_bar = QWidget()
+        self.selection_count = label("", "tag")
+        self.select_all = button("Select all", self.table.mark_all, "compact",
+                                 "Select all eligible tasks in this view, excluding collapsed projects")
+        self.clear_tasks = button("Clear", lambda: self.table.mark_all(False), "link")
+        self.queue_selected = button("Queue selected", self.stage_tasks, "compact",
+                                     "Hold selected tasks in the queue until you explicitly start them")
+        self.start_selected = button("Start selected…", self.start_tasks, "primary",
+                                     "Review a single run request for each selected task")
+        self.batch_bar.setLayout(row(self.selection_count, self.select_all, self.clear_tasks, 1,
+                                     self.queue_selected, self.start_selected, gap=6))
+        self.batch_bar.hide()
+        left.addWidget(self.batch_bar)
         self.reason = QueueLine("Queue is empty", "muted")
         left.addLayout(row((self.reason, 1), self.assign, self.open_chat, self.open_project, gap=6))
         left.addWidget(separator())
@@ -712,8 +738,60 @@ class QueuePage(QWidget):
         menu.popup(self.view.mapToGlobal(self.view.rect().bottomLeft()))
 
     def open_row(self, index):
-        if index.column() != 3 and self.table.records.record_at(index.row()):
+        if not self.table.records.selecting and index.column() != 3 and self.table.records.record_at(index.row()):
             self.open_linked()
+
+    def toggle_selection(self):
+        self.table.set_selecting(self.select_tasks.isChecked())
+        self.table.setFocus()
+
+    def checked_jobs(self):
+        return [j for j in self.jobs if j["id"] in self.table.checked]
+
+    def stage_tasks(self):
+        settings = self.home.state["settings"]
+        tokens = [queue_policy.selection_token(j, settings) for j in self.checked_jobs()]
+        if tokens and self.home.change("queue_selected", selection=tokens):
+            self.home.note(f"Queued for manual start · {len(tokens)} selected")
+
+    def start_tasks(self):
+        jobs = self.checked_jobs()
+        if jobs and self.home.dialog(StartReview, jobs):
+            self.table.set_selecting(False)
+
+    def start_block(self, heading):
+        jobs = [j for j in self.jobs if j["groupKey"] == heading.key]
+        if jobs:
+            shown = {j["id"] for j in self.table.records.rows}
+            filtered = {j["id"] for j in jobs if j["id"] not in shown}
+            self.home.dialog(StartReview, jobs, heading.name, True, filtered)
+
+    def show_selection(self, current):
+        jobs = self.checked_jobs()
+        count = len(jobs)
+        total = len(self.table.records.eligible)
+        enabled = self.home.state["settings"]["enabled"]
+        self.select_all.setEnabled(count < total)
+        self.clear_tasks.setEnabled(bool(count))
+        self.selection_count.setText(f"{count} selected")
+        self.queue_selected.setEnabled(any(j["state"] != "Staged" for j in jobs))
+        self.start_selected.setText("Start selected…" if enabled else "Review selected…")
+        self.start_selected.setToolTip("Review a single run request for each selected task" if enabled else
+                                       "Select two or more tasks to review shared chat options. Starts stay paused.")
+        self.start_selected.setEnabled(bool(count) if enabled else count >= 2)
+        self.caption.update_text("Selected tasks")
+        if not total:
+            text = "No selectable tasks in view. Try All tasks or expand a project."
+        elif current and current.get("selectionHold"):
+            text = current["title"] + " · " + current["selectionHold"]
+        elif not enabled:
+            text = ("Starts paused. Review selected to use one shared chat, or queue separately for later."
+                    if count >= 2 else "Starts paused. Select two or more tasks to review shared chat options.")
+        else:
+            text = "Tick tasks or select a block. Queue holds them for later. Start requests one run each."
+        self.reason.update_text(text)
+        update_output(self.output, "\n".join("  ·  ".join((j["rule"]["priority"], j["groupName"], j["title"]))
+                                              for j in jobs) or "Select a task by tapping its row or pressing Space.")
 
     def open_editor(self):
         self.home.go(1)
@@ -740,30 +818,37 @@ class QueuePage(QWidget):
                                  "Lowering this number lets existing turns finish.")
 
     def linked_jobs(self, state, projects):
+        from roadmap import in_batch
         profile = state["settings"]["profile"]
         threads = {t["id"]: t for t in state["threads"] if not t.get("archived") and t.get("cwd")}
         # Use the dashboard's assignment, including unique roots and explicit unlinks.
-        owners = {(j["profile"], j["id"]): p for p in projects for j in p["jobs"]}
+        owners = queue_owners(projects)
+        hidden = set(state["settings"].get("hiddenProjects", ()))
         rows = []
         for job in state["jobs"]:
             row = dict(job)
+            row["selectionHold"] = queue_policy.selection_hold(job, profile)
+            row["question"] = (job["profile"], job["thread"]) in state.get("pendingQuestions", ())
+            if state["settings"].get("showTimers", True):
+                row["turnClock"], row["timeDetail"] = task_stats.timing(job)
+            row["waitDetail"] = task_stats.waiting_details(job, state)
             row["canPrioritize"] = (job["profile"] == profile and job["state"] != "Done" and not job.get("ownerHold")
+                                    and not (job.get("boardClosed") or in_batch(state["settings"], job))
                                     and (job["state"] == "Running" or not job.get("nextSettings")))
             row["folderPriority"] = project_rule(state["settings"],job["profile"],job["folder"])["priority"]
-            if job["state"]=="Done":
-                from project_review import turn_outcome
-                rec=self.home.dashboard.reviews.results.get(job["folder"])
-                row["completionStatus"]=turn_outcome(job,rec)
-                if rec and rec.items:
-                    row["completionDetail"]=f"{len(rec.items)-len(rec.pending)}/{len(rec.items)} · {rec.name}"
+            row["completionStatus"], row["completionDetail"] = task_stats.display_status(job)
             linked = []
             thread = threads.get(job.get("thread")) if job["profile"] == profile else None
             project = owners.get((job["profile"], job["id"]))
+            row["queueOwner"] = project["key"] if project else job.get("queueProject") or ""
             if thread:
                 linked.append("Chat: " + thread["title"])
                 row["linkedChat"] = thread["id"]
                 row["chatName"] = thread["title"]
-            if project:
+            if project and project["key"] in hidden:
+                row["projectName"] = "Hidden project"
+                linked.insert(0, "Project unavailable")
+            elif project:
                 row["linkedProject"] = project["key"]
                 row["projectName"] = project["name"]
                 row["projectProfile"] = project["profile"]
@@ -772,18 +857,16 @@ class QueuePage(QWidget):
                 linked.insert(0, "Project unavailable")
             if linked:
                 row["linked"] = " · ".join(linked)
-            from project_review import REVIEW
-            row["needsMe"] = bool(row.get("needsMe") or row.get("completionStatus") in REVIEW)
+            row["needsMe"] = bool(row.get("needsMe") or task_stats.needs_review(row["completionStatus"]))
             rows.append(row)
         groups = project_groups(rows)
         for row in rows:
-            key = row.get("linkedProject") or row.get("queueProject") or ""
-            row["groupKey"], row["groupName"] = groups[key]
+            row["groupKey"], row["groupName"] = groups[row["queueOwner"]]
         return rows
 
     def refresh(self, state, projects):
         self.composer.refresh(state, projects)
-        jobs = self.linked_jobs(state, projects)
+        jobs = self.linked_jobs(state, self.home.dashboard.tracked)
         settings = state["settings"]
         self.set_parallel(settings["maxRunning"])
         self.drain.setVisible(settings["enabled"])
@@ -834,7 +917,7 @@ class QueuePage(QWidget):
 
     @staticmethod
     def in_queue(job):
-        return job["state"] == "Running" or (job["state"] in ("Queued", "Waiting", "Ready")
+        return job["state"] in ("Running", "Staged") or (job["state"] in ("Queued", "Waiting", "Ready")
                                              and not job["needsMe"])
 
     def filter_rows(self):
@@ -915,14 +998,24 @@ class QueuePage(QWidget):
             return
         menu = QMenu(self)
         current = job["profile"] == self.home.state["settings"]["profile"]
-        if current and job["state"] == "Paused" and not job.get("nextSettings") and not job.get("limitComplete"):
+        from roadmap import in_batch
+        managed = in_batch(self.home.state["settings"], job)
+        closed = job.get("boardClosed", False)
+        if current and (managed or closed):
+            from roadmap_ui import open_board
+            menu.addAction("View roadmap and agents…",
+                           lambda: open_board(self.home, {"key": job["queueProject"]}))
+        if current and not closed and job["state"] == "Paused" and not job.get("nextSettings") and not job.get("limitComplete"):
             menu.addAction("Release manual hold…" if job.get("ownerHold") else "Lock for manual review…",
                            lambda: self.owner_hold(job))
         if job["state"] == "Running":
             menu.addAction("Cancel pause after turn" if job.get("pauseAfter") else "Pause after this turn",
                            lambda: self.home.change("pause_after", id=job["id"])).setEnabled(current)
         if current and not job.get("ownerHold"):
-            menu.addAction("Duplicate as manual task…", lambda: self.duplicate(job))
+            if (job.get("sharedChat") and not job.get("sent") and not job.get("lastTurn")
+                    and job["state"] not in ("Running", "Done")):
+                menu.addAction("Leave shared chat…", lambda: self.leave_shared(job))
+            menu.addAction("Duplicate as manual task…", lambda: self.duplicate(job)).setEnabled(not managed and not closed)
             menu.addAction("Permissions…", lambda: self.home.dialog(ApprovalCentre, job, "folder"))
         from review_ui import open_task
         from builds_ui import Builds
@@ -933,6 +1026,13 @@ class QueuePage(QWidget):
             menu.addAction("Discard pending changes", lambda: self.home.change("clear_changes", id=job["id"]))
         menu.popup(self.more_actions.mapToGlobal(self.more_actions.rect().bottomLeft()))
         menu.aboutToHide.connect(menu.deleteLater)
+
+    def leave_shared(self, job):
+        if message(self, "Leave shared chat?",
+                   "This task and the remaining tasks in the shared chat will pause. Each will use its own "
+                   "chat when started. Earlier tasks and their chat history stay linked.",
+                   "Leave shared chat"):
+            self.home.change("leave_shared", id=job["id"], expected=job["sharedChat"])
 
     def owner_hold(self, job):
         locked = job.get("ownerHold", False)
@@ -954,6 +1054,14 @@ class QueuePage(QWidget):
                 self.select_latest()
 
     def pick(self, job):
+        selecting = self.table.records.selecting
+        self.single_bar.setVisible(not selecting)
+        self.batch_bar.setVisible(selecting)
+        self.select_tasks.setChecked(selecting)
+        self.select_tasks.setText("Done selecting" if selecting else "Select tasks")
+        current = job
+        if selecting:
+            job = None
         self.selected = job
         self.more_actions.setEnabled(bool(job))
         self.assign.setVisible(bool(job))
@@ -969,6 +1077,9 @@ class QueuePage(QWidget):
             self.model.setText("Task settings…")
             for control in self.tools:
                 control.setEnabled(False)
+            if selecting:
+                self.show_selection(current)
+                return
             heading = self.table.records.headings.get(self.table.currentIndex().row())
             self.reason.update_text("Select a task for actions. All projects share one priority order." if heading else
                                     "No tasks in this view." if self.jobs else
@@ -1002,7 +1113,7 @@ class QueuePage(QWidget):
             self.fix.setToolTip("Repair limit reached. Review the project." if job.get("fixes", 0) >= limit else
                                 "Review this failure before requesting one more turn")
             self.run.setEnabled(False)
-        self.pause.setEnabled(status in ("Running", "Ready", "Waiting", "Queued"))
+        self.pause.setEnabled(status in ("Running", "Ready", "Waiting", "Queued", "Staged"))
         self.pause.setText("Pause now" if status == "Running" else "Pause")
         self.pause.setToolTip("Interrupt this turn now. Choose More to pause after this turn." if status == "Running" else "Pause this task")
         will_auto = job.get("nextSettings", {}).get("auto", job["auto"])
@@ -1012,12 +1123,33 @@ class QueuePage(QWidget):
                              "Change automatic resume after this turn." if status == "Running" else
                              "Turn automatic start and resume off" if will_auto else "Turn automatic start and resume on")
         self.rule.setEnabled(True)
-        self.remove.setEnabled(status != "Running")
+        shared = job.get("sharedChat")
+        followers = shared and any(j.get("sharedChat", {}).get("after") == job["id"] and j["state"] != "Done"
+                                   for j in self.home.state["jobs"])
+        self.remove.setEnabled(status != "Running" and not followers)
+        self.remove.setToolTip("Leave the shared chat on the next task first." if followers else "")
+        from roadmap import in_batch
+        managed = in_batch(self.home.state["settings"], job)
+        linked = shared and any(j.get("sharedChat", {}).get("batch") == shared["batch"] and j["state"] != "Done"
+                                for j in self.home.state["jobs"])
+        self.assign.setEnabled(not managed and not job.get("boardClosed") and not linked)
+        self.assign.setToolTip("Finish or leave the shared chat before changing its project." if linked else
+                               "Change the dashboard project for this task without moving its work")
+        if managed or job.get("boardClosed"):
+            for control in self.model, self.rule:
+                control.setEnabled(False)
+            self.model.setToolTip("Governed by this project’s roadmap. Choose More to review the goal and its agents.")
+        if managed:
+            self.remove.setEnabled(False)
         if job.get("ownerHold"):
             for button_ in (self.run, self.auto, self.rule, self.model, self.limits):
                 button_.setEnabled(False)
         else:
             self.limits.setEnabled(True)
+        if job.get("boardClosed") or (managed and job.get("boardPending")):
+            for control in self.run, self.auto, self.limits:
+                control.setEnabled(False)
+            self.limits.setToolTip("Review the result in Projects → Roadmap first.")
         peers = [j["id"] for j in self.home.state["jobs"] if j["profile"] == job["profile"]
                  and j["rule"]["priority"] == job["rule"]["priority"] and sort_group(j) == sort_group(job)]
         movable = status != "Running" and not other and job["id"] in peers
@@ -1045,31 +1177,37 @@ class QueuePage(QWidget):
                 note = job["reason"]
             elif not job["auto"] and not job.get("once"):
                 note = "Manual start · " + ("Select Run once" if enabled else "Enable queue, then select Run once")
-        if job.get("waitReason") and (job["auto"] or job.get("once")):
+        if job.get("waitReason") and (job["auto"] or job.get("once") or status == "Staged"):
             note = job["waitReason"]
         if status == "Paused":
             note = ("Manual review only · starts locked" if job.get("ownerHold") else
                     "Paused · choose Run once when you’re ready")
-        if status=="Done" and job.get("completionStatus"):
-            note = job["completionStatus"]
-            if job.get("completionDetail"):
-                note = "Turn finished  ·  Project "+note.lower()+"  ·  "+job["completionDetail"]
+        display, evidence = task_stats.display_status(job)
+        if status == "Done" or task_stats.needs_review(display):
+            note = "  ·  ".join(filter(None, (display, evidence)))
         if job.get("pauseAfter"):
             note = "Pausing after this turn"
+        elif job.get("question"):
+            note = "Answer the pending question to continue"
         elif job.get("waitingSince"):
             note = "Waiting for approval"
-        elif job.get("testFailed") and status == "Review":
-            note = "Required test did not pass · Review the task report"
-        elif job.get("webFailed"):
-            note = "Browser check failed · Review the report in Health"
-        elif job.get("webCheck"):
+        elif display in ("Blocked", "Awaiting testing"):
+            if status not in ("Waiting", "Queued", "Ready"):
+                note += " · Review the task report"
+        elif job.get("webCheck") and status not in ("Done", "Paused"):
             note += " · Browser check"
         if job.get("limitReason"):
             note = job["limitReason"] + "   ·   Review limits"
+        if job.get("waitDetail") and display != "Blocked" and "Manual start" not in note and "Run once" not in note:
+            note += "   ·   " + job["waitDetail"]
+        if shared := task_stats.shared_label(job):
+            note += "   ·   " + shared
         # Never bury a prompt for approval or the reason work is waiting
         # behind three live counters. The full details remain accessible.
         detail = "   ·   ".join(filter(None, (note, limits)))
         visible = limits if limits and note == status and status in ("Running", "Paused", "Done") else note
+        if job.get("timeDetail"):
+            detail += "\n" + job["timeDetail"]
         self.run.setToolTip(detail)
         self.reason.update_text(visible if limits else note + "   ·   " + job["folder"],
                                 detail + "\n" + job["folder"])
@@ -1154,6 +1292,12 @@ class QueuePage(QWidget):
             if not turning_on:
                 change["unattended"] = False
             self.home.change("configure", id=job["id"], **change)
+            return
+        if operation in ("up", "down", "remove"):
+            try:
+                self.home.chat.undo.queue(operation, job["id"])
+            except (OSError, ValueError) as exc:
+                message(self, "Could not complete the action", str(exc))
             return
         self.home.change(operation, id=job["id"])
 

@@ -6,12 +6,18 @@ import re
 
 MODES = [
     ("assistant", "Assistant", "Everyday conversation · read-only workspace"),
+    ("plan", "Plan", "Inspect the project read-only and propose steps for review"),
     ("development", "Development", "Code, edit and test in the selected folder"),
     ("research", "Research", "Live web search with linked sources · read-only"),
     ("desktop", "Desktop", "One turn with your approved desktop tools"),
 ]
-READ_ONLY = ("assistant", "research")
+READ_ONLY = ("assistant", "research", "plan")
 GUIDANCE = {
+    "plan": "Planning only. Read relevant project files without changing anything. Do not run builds or "
+            "tests, access remote services or use desktop tools. Use request_user_input for necessary "
+            "decisions if available, otherwise ask in your reply. Provide an editable Markdown plan "
+            "with scope, affected files, dependencies, risks, implementation steps and verification. "
+            "Wait for a separate development request before implementing.",
     "assistant": "Answer conversationally. Do not run commands, operate applications, modify files or "
                  "inspect unrelated local data. Work from the conversation and supplied references.",
     "research": "Use live web search to check current claims. Cite the pages you consulted as "

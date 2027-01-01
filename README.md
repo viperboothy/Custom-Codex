@@ -1,8 +1,22 @@
-# Custom Codex desktop 3.0.6
+# Custom Codex desktop 4.0.0 · Development preview
 
 Custom Codex is an independent desktop client for local Codex projects. Send direct messages, track your allowance and continue queued work when usage returns. The Windows, macOS and Linux downloads include a native launcher, CPython, Qt and the Codex CLI.
 
-## [Download Custom Codex 3.0.6](https://github.com/viperboothy/Custom-Codex/releases/latest)
+**4.0.0 is an unreleased local test build.** Read the [4.0.0 guide and release notes](RELEASE_NOTES_4.0.0.md) for the new Chat controls, task selection, Settings, project goals, coordinated work, research and previews. Test a fresh extraction in a disposable OS account. A separate extraction under the same OS user can see the existing queue, local history, preferences and credentials.
+
+**Choose several tasks in the latest local preview.** Open **Queue → All tasks → Select tasks**. Tap individual rows or **Select block**. **Queue selected** holds them for later, including after a restart. **Start selected** lets you review the list and request one run for each. **Start block** reviews the whole project, including tasks outside the current filter. From **Projects**, choose **Select queue tasks** to pick a subset, or **Roadmap and goals → Select approved** to add approved work. See [task selection and scheduling](RELEASE_NOTES_4.0.0.md#choose-which-tasks-to-run).
+
+**Check a task in Queue and the whole project in Projects.** A blocked row explains which required check or prerequisite needs attention. A release hold in a project file stays with the project. See [task and project status](RELEASE_NOTES_4.0.0.md#what-blocked-means).
+
+**Keep related chats together.** Tap a project heading to expand its saved chats. To let new tasks see earlier messages in the same conversation, select at least two compatible tasks, open **Start selected** and tick **Use one shared chat**. Each task still has its own result and limits. See [shared chat requirements](RELEASE_NOTES_4.0.0.md#use-one-chat-for-new-tasks).
+
+Open a saved chat and press **Ctrl+B** for more room, **Ctrl+F** to search or **Ctrl+Shift+F** for focus. During work, **Send now** steers a supported active turn. The turn menu beside the timer offers follow-ups, questions, plan steps and activity. Open **Settings** with **Ctrl+,** or **Help & Support** with **F1**. Application and installed-program updates are in **Settings → Updates**.
+
+The new tools store their data on this computer. Sending messages or context through Codex and approved API providers still uses the existing connections and may consume allowance. Review optional account, update, folder and payment settings before testing.
+
+## [Earlier release · Custom Codex 3.0.6](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.6)
+
+The following public download links and historical screenshots refer to the earlier release. Use the local archives for 4.0.0 testing.
 
 **[Windows x64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Windows-x64.zip)** is the usual choice for Intel and AMD PCs. If your PC has a Snapdragon or another ARM processor, choose **[Windows ARM64](https://github.com/viperboothy/Custom-Codex/releases/download/v3.0.6/Custom-Codex-3.0.6-Windows-arm64.zip)**.
 
@@ -77,22 +91,22 @@ The first reported daily limit blocks new turns on that source and requests inte
 
 ### Settings and Account
 
-Use **Settings** for appearance, notifications, archived chats, login launch and shortcuts. **Account** shows identity, profile and sign-in actions. Its profile link opens the shared **Sync → Local apps** picker. Find both application and installed-program updates in **Updates** in the footer.
+Use **Settings** for appearance, notifications, archived chats, login launch and shortcuts. **Account** shows identity, profile and sign-in actions. Its profile link opens the shared **Sync → Local apps** picker. Find both application and installed-program updates in **Settings → Updates**.
 
 ## Earlier in 3.0.3
 
 - **Projects → Verify completion** shows what is still open after a task finishes. Read the project’s own checklist, check the files and run an optional test command. Use **Continue selected…** to review the next queue task.
 - **Projects → Testing builds** prepares a separate, local version of your software for testing. You can switch to an updated build and roll back to the previous copy.
-- **Updates** is in the footer. Check the signed Custom Codex release, read the notes and choose **Update and restart…** when idle. GitHub is prefilled on new installations. Automatic checks remain optional.
-- **Updates → Installed programs…** checks supported software through your OS package manager. Each update needs your approval.
+- The earlier footer shortcut moved to **Settings → Updates** in 4.0.0. Choose **Application updates** to check the signed Custom Codex release, read the notes and choose **Update and restart…** when idle. GitHub is prefilled on new installations. Automatic checks remain optional.
+- **Settings → Updates → Installed programs** checks supported software through your OS package manager. Each update needs your approval.
 
 [Project verification](packaging/completion.png) · [Local builds](packaging/builds.png) · [Installed programs](packaging/programs.png)
 
 ### Check a project before continuing
 
-A finished turn tells you that the model stopped working on a request. The project can still be **Partially completed**, **Blocked**, **Awaiting testing** or **Awaiting approval**. **Completed** describes the tracked work. Hardware acceptance, delivery and release approval still need their own evidence. A queue task can remain finished while its project needs review. The queue does not replay finished requests or change existing task dependencies based on a file.
+**Turn finished** means the reply ended without a plan, checklist or required check to verify completion. **Completed** means the task’s own tracked steps or checks passed. A missing check can show **Awaiting testing**. Select a **Blocked** row to see the reason. Projects shows the overall checklist and any release hold, including the source file and available explanation. Hardware acceptance, delivery and release approval still need their own evidence. A project file cannot replay a request or change task dependencies.
 
-1. Select a project or add its folder. The dashboard checks tracked project folders and queue working folders for local Markdown or text checklists. It refreshes about every 22 seconds. Use **Refresh** or **Verify completion** after editing a file.
+1. Select a project or add its folder. The dashboard checks visible tracked project folders for local Markdown or text checklists. It refreshes about every 22 seconds. Use **Refresh** or **Verify completion** after editing a file.
 2. Put one checkbox per line in a file such as `PROGRESS.md`, `ROADMAP_2_PROGRESS.md`, `CHECKLIST.md`, `TODO.md` or `TASKS.txt` in the folder root. Progress records take precedence, followed by checklists and task lists. The reader uses the first matching checklist per folder. Fenced examples, links, common private files and unsupported inputs are excluded. The limit is 500 items and 512 KiB per file. **My checklist** stays separate. Open manual items keep their place in the progress display.
 3. Open **Verify completion** from Projects or **Queue → More**. The independent file check parses supported Python, JSON and TOML files without running project code. The report distinguishes files checked, possible tests, exclusions and parse errors. It uses the checkpoint file limits. A green result cannot certify behaviour on devices.
 4. To run tests, review or enter a command such as `python3 -m unittest discover`, select **Run tests…** and confirm the folder and runner. This runs a trusted local executable with a five-minute timeout, outside the Codex sandbox. Test code can read and change files, access devices or use the network. Do this only in a project you trust. The app reports the exit status locally. An exit code alone does not establish test coverage.
@@ -171,7 +185,7 @@ A link to another connected profile is local to Custom Codex. **Open in Chat** u
 
 ### Follow replies without reloading
 
-Choose **Queue → Open chat** or select the blue **In progress** row. Chat displays text from the matching running task or direct message as it arrives. You can read older messages or write a draft while it runs. A queued conversation stays read-only until the task releases it. Use Queue to pause the task.
+Choose **Queue → Open chat** or select the blue **In progress** row. Chat displays text from the matching running task or direct message as it arrives. Type a correction and choose **Send now** for the active turn, or **Save for next queue turn** if offered. Check delivery before sending again. Use **Stop reply** to interrupt the selected turn or Queue to pause the task.
 
 With **Sync → Local apps** enabled, the visible chat also checks for replies saved by other local Codex windows about once a second during an active turn and every three seconds when idle. Other windows may save replies only at turn boundaries. The reader never requests a new turn. Hiding Chat stops these extra checks. **Reload chat** is still available.
 
@@ -222,7 +236,7 @@ Chat follows the model, effort and speed for a linked task when it can identify 
 
 ## Open the app
 
-Choose the build for your processor on the [3.0.6 release page](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.6). Extract the whole archive before launching it. If you already have the complete download folder, open `index.html` inside it for the offline guide.
+For the previous version, choose the build for your processor on the [3.0.6 release page](https://github.com/viperboothy/Custom-Codex/releases/tag/v3.0.6). Extract the whole archive before launching it. If you already have the complete download folder, open `index.html` inside it for the offline guide.
 
 | Computer | Open | Requirements |
 | --- | --- | --- |
@@ -236,7 +250,7 @@ Use **Theme** at sign-in or **Settings → Appearance** for **Dark**, **Light** 
 
 [Light dashboard example](packaging/dashboard-light.png) · [Dark dashboard example](packaging/dashboard.png)
 
-**Use the full 3.0.6 download for the browser.** The optional API credit reader remains at version 3.0.5. If it is already paired, keep it installed. The smaller signed update adds the interface and other tools to compatible installations. It cannot install the rendering engine. Windows ARM64 uses an additional x64 browser helper and requires Windows 11 with x64 emulation for preview. The rest of that client runs natively. Browser verification needs a working Chromium sandbox and the system libraries used by Qt WebEngine.
+**Use a full desktop archive for the browser.** The optional API credit reader remains at version 3.0.5. If it is already paired, keep it installed. The smaller signed update adds the interface and other tools to compatible installations. It cannot install the rendering engine. Windows ARM64 uses an additional x64 browser helper and requires Windows 11 with x64 emulation for preview. The rest of that client runs natively. Browser verification needs a working Chromium sandbox and the system libraries used by Qt WebEngine.
 
 ## Sign in and choose a profile
 
@@ -268,7 +282,7 @@ Select **Chat** to start a conversation even when the queue is stopped. For a ge
 - Type a message and press **Enter** or **Send**. **Shift + Enter** adds a line. Replies stream into the same conversation. **Copy reply** copies the last completed response with its Markdown. **Stop reply** requests interruption of just this turn. Check for partial changes before continuing.
 - Use **+ New chat** for a fresh conversation. Search local chat titles, project names and paths on the left. **Older messages** loads another page of history. **Reload chat** checks for newer turns. The list includes local conversations from matching profiles. Opening one from another profile requires a switch. Only user and assistant message text appears here.
 - Choose **Allowance** for the conversation. **Codex** is the default unless you have selected **Paid API only** for the folder. Paid messages need a project API key. By default, confirm each chargeable message. A direct message is never retried automatically. If delivery is uncertain, reload the conversation before deciding whether to resend.
-- Send direct messages while queue workers are idle. Chats with an outstanding queue task or an active turn elsewhere can be read here. Use a new conversation for a separate question. A finished thread held open by another client may need to be closed there before you can send.
+- Start independent direct turns while queue workers are idle. During local work, use the active chat for instructions or **More → Ask in side chat** for a separate question. A different client may hold a thread open. Review the draft after that client releases the conversation.
 - Choose **Desktop → Configure** before selecting **Desktop tools** for a message. The checkbox resets after sending. Development mode can work with project files and commands while optional desktop controls are off.
 
 ### Choose how you want to work
@@ -276,6 +290,7 @@ Select **Chat** to start a conversation even when the queue is stopped. For a ge
 | Mode | What happens |
 | --- | --- |
 | **Assistant** | Starts general conversations with read-only workspace access. Useful for explanations, writing and planning. |
+| **Plan** | Requests read-only project inspection, questions, risks, affected files and tests. Use **More → Review latest plan** to revise it, save a local copy or prepare a separate development draft. |
 | **Development** | Starts chats in project folders with access to edit and test in that workspace. The normal approval rules apply. |
 | **Research** | Requests [live Codex web search](https://developers.openai.com/codex/config-reference/) and source links with read-only workspace access. Review a link's destination before opening it. Availability depends on the model and workspace. |
 | **Desktop** | Uses the apps and permissions selected under **Desktop → Configure** for one turn. The checkbox and the mode change together. |
@@ -526,7 +541,7 @@ Some applications expose few or no accessible controls. The desktop helper canno
 
 ## Application updates
 
-For a first installation or a runtime change, use the matching full download. For a signed app update, open **Updates** in the footer. New installations offer `viperboothy/Custom-Codex` on the stable channel. A saved source takes precedence. From 3.0.2, select that repository manually the first time. If you have 3.0.1 or earlier, use a compatible signed local ZIP or a full download.
+For a first installation or a runtime change, use the matching full download. For a signed app update, open **Settings → Updates → Application updates**. New installations offer `viperboothy/Custom-Codex` on the stable channel. A saved source takes precedence. From 3.0.2, select that repository manually the first time. If you have 3.0.1 or earlier, use a compatible signed local ZIP or a full download.
 
 - **Local folder** accepts a folder containing intact signed update ZIPs. Use **Browse…**, choose the folder and click **Check now**.
 - **GitHub Releases** accepts a public repository as `owner/repository` or its HTTPS GitHub URL. Choose **Stable only** or **Stable + prereleases**. **Check now** finds the highest newer numbered release among the latest 100, downloads the small update ZIP and verifies it. Read **Release notes…** when available. Choose **Save settings** to remember the source for this installation.
@@ -546,7 +561,7 @@ Use **Account → Quit Custom Codex** and reopen the app to activate the update.
 
 ## Local state
 
-The queue, local checklists, queued instructions, replies, events and dated credit readings are saved as plain text under the current OS user. Codex manages the local thread history for direct messages. Drafts stay in memory while this workspace is open. Direct messages are excluded from queue Activity. The personal scratch folder is under the app's state directory. A profile choice and a derived account identifier are stored separately. These files are outside the extracted app. The same OS user may have access to multiple Codex profiles and local files. Use your operating system's access controls to separate people.
+The queue, local checklists, queued instructions, replies, events and dated credit readings are saved as plain text under the current OS user. Codex manages the local thread history for direct messages. Unsent text stays in memory by default. **Settings → Chat** can save text drafts locally in plain text. Attachments, side replies and held live follow-ups are session-only. Local state also includes roadmap records, reports, skill copies, approved notes, bookmarks, unread markers, timers, alert and update history. Direct messages are excluded from queue Activity. The personal scratch folder is under the app's state directory. A profile choice and a derived account identifier are stored separately. These files are outside the extracted app. The same OS user may have access to multiple Codex profiles and local files. Use your operating system's access controls to separate people.
 
 | Platform | Data location |
 | --- | --- |
@@ -557,6 +572,10 @@ The queue, local checklists, queued instructions, replies, events and dated cred
 For a full runtime upgrade, quit the previous build, extract the new one and recreate any shortcuts that point to the old location. Before uninstalling, forget saved keys in each profile. Then turn off background launch, remove any shortcuts and delete the extracted application. Only remove your state directory if you also wish to discard your queue and local history.
 
 ## Build and verify
+
+Edit the highlights in `release_notes.json` and the full versioned Markdown guide, then run `python3 -B packaging/release.py --notes-only` to refresh the packaged plain-text notes. This command only updates the local help file.
+
+For a local 4.0.0 test archive on Linux, run `python3 -B packaging/local_preview.py linux-x64` using Python 3.12 or newer with the packaging dependencies available. Omit the target for all six archives. The script checks the known 3.0.6 runtime digests in `dist`, assembles the current application payload, validates every archive and writes checksums in a new `output/4.0.0-preview` directory. Choose `--name` with a fresh directory name for a repeat build. This offline path reuses native launchers, so Windows executable properties can still show 3.0.6. Recompile native resources from the locked inputs before preparing a distribution. The public packaging procedure below is separate.
 
 The source checkout uses Python 3.12, PySide6 Essentials and Addons 6.10.3, pypdf, miniaudio, PyNaCl, cffi and pycparser. Versions and hashes are in the runtime lock file. Linux speech in the unbundled checkout requires libflite1. Run `python3 -B app.py` with a compatible Codex CLI installed to develop against the live interface. The desktop downloads use pinned binaries. Project listing, starting a thread in a named project and deferred turn summaries use app-server experimental capabilities, so a different CLI version may change their availability.
 
@@ -583,4 +602,4 @@ Offline checks run with `python3 -B -m unittest test_workspace test_inventory te
 XDG_RUNTIME_DIR="$(mktemp -d)" CC_TEST_QT=1 CC_TEST_AUDIO=1 CC_TEST_PC=1 CC_TEST_CLIENT=1 CC_TEST_BROWSER=1 QT_QPA_PLATFORM=xcb NO_AT_BRIDGE=0 GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" python3 -B -m unittest discover -v
 ```
 
-Linux x64 received native checks, including website rendering and local interaction tests. Windows x64 and Linux ARM64 had additional application tests through Wine and QEMU. Browser rendering still needs native testing on those targets. The Windows ARM64 and macOS archives received file, dependency and architecture checks. Test login and OS integration on real Windows and macOS machines before treating this preview as production-ready.
+The 4.0.0 development checks run on Linux x64 with isolated local Codex responders and a virtual display. Earlier Wine, QEMU and other release checks apply to their original builds only. Test native Windows, macOS, Linux ARM64, physical Steam Deck scaling, actual sign-in and OS integrations separately before release.

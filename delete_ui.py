@@ -52,7 +52,7 @@ class ConfirmDelete(Dialog):
             self.body.addWidget(label("This deletes the saved project in Codex and removes it from this dashboard."
                 if target.kind == "project" else "This removes the folder from your tracked projects in Custom Codex.",
                 wrap=True))
-            self.hint("Its local checklist, priority and paid API rules are removed. "
+            self.hint("Its local roadmap, checklist, priority and paid API rules are removed. "
                       "Folders shared with another project keep their rules.")
             self.body.addWidget(label("All files, folders and chats stay on this computer.", "subhead", wrap=True))
         self.status = label("This cannot be undone.", "error", wrap=True)

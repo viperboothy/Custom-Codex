@@ -14,7 +14,7 @@ import project_spend
 import task_limits
 import system_usage
 from system_usage import bytes_text
-from task_stats import durations, elapsed, forecast, report, spend, stale, stamp
+from task_stats import display_status, durations, elapsed, forecast, needs_review, report, spend, stale, stamp
 from ui_parts import (Combo, Dialog, button, clipped, col, label, panel, row, text_area, update_output,
                       now_text, message)
 
@@ -200,7 +200,7 @@ class Monitor(Dialog):
             self.reject()
             return
         jobs=[j for j in s["jobs"] if j["profile"]==self.profile]
-        self.jobs.fill([(j["id"],j["title"],j["state"]+"   ·   "+j["folder"]) for j in jobs] or
+        self.jobs.fill([(j["id"],j["title"],display_status(j)[0]+"   ·   "+j["folder"]) for j in jobs] or
                        [("","No tasks in this profile")],self.selected)
         self.selected=self.jobs.currentData()
         self.job=j=next((j for j in jobs if j["id"]==self.selected),None)
@@ -236,7 +236,8 @@ class Monitor(Dialog):
             update_output(self.detail,report(j,s["events"]) if j else "")
             return
         active,waiting=durations(j) if j else (0,0)
-        status=("Approval" if j.get("waitingSince") else "Check activity" if stale(j) else j["state"]) if j else "Idle"
+        status=("Approval" if j.get("waitingSince") else "Check activity" if stale(j)
+                else display_status(j)[0]) if j else "Idle"
         left=balance(s["limits"])
         for widget,val in zip(self.summary,[status,elapsed(active),elapsed(waiting),
                                             f"{left:g}%" if left is not None else "Checking"]):
@@ -255,9 +256,22 @@ class Monitor(Dialog):
             current=next(a["step"] for a in items if a["status"]!="completed")
         text=(f"{n} of {len(items)} recorded items complete" if items else "No recorded plan")
         clipped(self.progress,text+("   ·   "+current if current else ""))
-        flags=[(x["id"],x["title"],"Approval" if x.get("waitingSince") else
-                "No recent activity" if stale(x) else x.get("reason") if x["state"]=="Waiting" else x.get("limitReason") or x["state"])
-               for x in jobs if x["state"] in ("Review","Failed","Paused","Waiting") or x.get("waitingSince") or stale(x)]
+        flags=[]
+        for x in jobs:
+            label, detail = display_status(x)
+            if x.get("waitingSince"):
+                reason = "Approval"
+            elif stale(x):
+                reason = "No recent activity"
+            elif needs_review(label):
+                reason = " · ".join(filter(None,(label,detail)))
+            elif x["state"]=="Waiting":
+                reason = x.get("waitReason") or x.get("reason") or label
+            elif x["state"] in ("Review","Failed","Paused"):
+                reason = detail or label
+            else:
+                continue
+            flags.append((x["id"],x["title"],reason))
         if getattr(self,"flags",None)!=flags:
             self.flags=flags
             self.attention.clear()

@@ -12,6 +12,10 @@ from dashboard import Dashboard
 from chat_ui import ChatPage
 from delete_ui import ConfirmDelete
 from deletion import Target
+from live_ui import QuestionButton
+from locations import BUILD_LABEL, VERSION
+from notifications_ui import NoticeLog, NotificationCentre
+from support_ui import Diagnostics, Report, WhatsNew
 from routing import allowance, balance
 from settings_ui import Credit, credit_usd, Access, Billing, KEY_STATUS, Preferences, Reserve, cost_text, paid_folders, usd
 from sync_center import SyncCenter
@@ -25,7 +29,14 @@ class Metric(QWidget):
         super().__init__()
         self.setObjectName("metric")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        content = col(self, gap=4, pad=(13, 9, 13, 11))
+        outer = col(self, gap=0)
+        self.card = QWidget()
+        outer.addWidget(self.card)
+        self.shortcut = button(title, action, "link")
+        self.shortcut.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.shortcut.hide()
+        outer.addWidget(self.shortcut)
+        content = col(self.card, gap=4, pad=(13, 9, 13, 11))
         self.headline = label(title, "eyebrow")
         self.manage = button(link, action, "link")
         content.addLayout(row(self.headline, 1, self.manage, gap=4))
@@ -50,6 +61,26 @@ class Metric(QWidget):
         self.setToolTip(tooltip)
         if self.bar:
             self.bar.setValue(round(progress or 0))
+        self.short_text()
+
+    def short_text(self):
+        if self.shortcut.isHidden():
+            return
+        title = self.headline.text().title().replace("Api", "API") + "  " + self.value.text()
+        self.shortcut.setText(self.shortcut.fontMetrics().elidedText(
+            title, Qt.TextElideMode.ElideRight, max(1, self.width() - 16)))
+        self.shortcut.setToolTip(title + "\n" + (self.toolTip() or self.caption.text()))
+        self.shortcut.setAccessibleName(title + " · " + self.manage.text())
+
+    def density(self, short, tiny):
+        # Keep all five controls available as clickable readings on very short screens.
+        self.shortcut.setVisible(tiny)
+        self.card.setVisible(not tiny)
+        self.caption.setVisible(not short)
+        self.card.layout().setSpacing(2 if short else 4)
+        self.card.layout().setContentsMargins(*((10, 4, 10, 5) if short else (13, 9, 13, 11)))
+        self.layout().setContentsMargins(*((3, 2, 3, 2) if tiny else (0, 0, 0, 0)))
+        self.short_text()
 
 
 class Approve(Dialog):
@@ -134,16 +165,23 @@ class Home(QWidget):
         self.working = False
         self.active_dialog = None
         self.last_approval = None
+        self.was_maximised = False
         self.toast_timer = QTimer(self)
         self.toast_timer.setSingleShot(True)
         self.toast_timer.timeout.connect(lambda: self.note(""))
         shell = col(self, gap=0)
         top, bar = panel("bar", gap=6, pad=(18, 12, 18, 12), vertical=False)
-        logo = label()
+        self.toolbar = bar
+        logo = self.logo = label()
         logo.setPixmap(icon().pixmap(QSize(33, 33)))
         bar.addWidget(logo)
         self.brand = label("Custom Codex", "brand")
-        bar.addWidget(self.brand)
+        self.build = label(BUILD_LABEL, "small")
+        self.build.setToolTip(f"Custom Codex {VERSION} · {BUILD_LABEL}")
+        branding = col(gap=0)
+        branding.addWidget(self.brand)
+        branding.addWidget(self.build)
+        bar.addLayout(branding)
         bar.addSpacing(16)
         self.nav = QButtonGroup(self)
         for i, title in [(0, "Projects"), (3, "Chat"), (1, "Queue"), (2, "Activity")]:
@@ -155,7 +193,7 @@ class Home(QWidget):
         self.refresh_btn = button("Refresh", lambda: self.change("refresh"), "quiet")
         self.sync_button = button("Sync", self.sync_apps, "quiet")
         self.stop = button("Stop all", self.toggle_queue, "danger")
-        self.prefs = button("Settings", lambda: self.dialog(Preferences), "quiet")
+        self.prefs = button("Settings", self.open_preferences, "quiet")
         self.account = button("Account", self.account_menu)
         for widget in (self.sync_button, self.refresh_btn, self.prefs, self.stop, self.account):
             bar.addWidget(widget)
@@ -165,6 +203,8 @@ class Home(QWidget):
         self.metrics = QWidget()
         strip = layout(self.metrics, gap=12)
         self.outer_content = content
+        self.news = None
+        self.offer_news(getattr(ws, "previous_version", ""))
         self.codex = Metric("CODEX LEFT", "Details", self.usage_details, True)
         self.reserve = Metric("RESERVE", "Edit", lambda: self.dialog(Reserve), True)
         self.api = Metric("API ACCESS", "Manage", lambda: self.dialog(Billing), True)
@@ -185,7 +225,17 @@ class Home(QWidget):
         self.dashboard = Dashboard(self)
         self.queue = QueuePage(self)
         self.activity = Activity(self)
+        self.tool_sections = {}
+        self.alerts = NoticeLog(ws.file)
         self.chat = ChatPage(self)
+        self.add_tool("Skills manager…", lambda: self.chat.open_skills())
+        self.add_tool("Research reports…", lambda: self.chat.open_reports())
+        self.add_tool("Preview local file…", lambda: self.chat.open_output())
+        self.add_tool("Undo last action", lambda: self.chat.undo_action(), "Edit")
+        self.add_tool("Report a bug…", lambda: self.dialog(Report), "Help && support")
+        self.add_tool("Suggest a feature…", lambda: self.dialog(Report, True), "Help && support")
+        self.add_tool("Run diagnostics…", lambda: self.dialog(Diagnostics), "Help && support")
+        self.add_tool("What’s new…", lambda: self.dialog(WhatsNew), "Help && support")
         for page in (self.dashboard, self.queue, self.activity, self.chat):
             self.pages.addWidget(page)
         content.addWidget(self.pages, 1)
@@ -193,23 +243,81 @@ class Home(QWidget):
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.time = label("", "muted")
         self.approval_btn = button("Approvals", lambda: self.dialog(ApprovalCentre), "link")
-        self.update_btn = button("Updates",self.open_updates,"link","Custom Codex and installed program updates")
+        self.tools = button("Tools ▴", self.open_tools, "link", "Project tools, undo, help and support")
+        self.update_btn = self.tool_sections["Help && support"].addAction("Updates", self.open_updates)
+        self.update_btn.setVisible(False)
+        self.notifications = button("Notifications", lambda: self.dialog(NotificationCentre), "link")
+        self.questions = QuestionButton(self)
         self.monitor_btn = button("Monitor", self.monitor, "link")
         from recovery_ui import RestartReview
         self.recovery_button = button("Review saved work", lambda: self.dialog(RestartReview), "link")
         self.recovery_button.setVisible(bool(ws.recovery_notice or any(j.get("recovered") for j in ws.jobs)))
-        content.addLayout(row((self.status, 1), self.recovery_button, self.update_btn, self.monitor_btn, self.approval_btn, self.time))
+        content.addLayout(row((self.status, 1), self.recovery_button, self.questions, self.tools,
+                              self.notifications, self.monitor_btn, self.approval_btn, self.time))
+        self.apply_density()
         self.go(0)
         self.refresh()
         for key, target in (("Ctrl+1", lambda: self.go(0)), ("Ctrl+2", lambda: self.go(1)),
                             ("Ctrl+3", lambda: self.go(2)), ("Ctrl+4", lambda: self.go(3)),
                             ("Ctrl+N", lambda: self.chat.new_chat() if self.pages.currentIndex() == 3 else self.compose(None)),
-                            ("Ctrl+R", lambda: self.change("refresh"))):
+                            ("Ctrl+R", lambda: self.change("refresh")), ("F11", self.fullscreen),
+                            ("Ctrl+,", lambda: self.dialog(Preferences)),
+                            ("F1", lambda: self.dialog(Preferences, "Help & Support"))):
             QShortcut(QKeySequence(key), self, activated=target)
 
+    def offer_news(self, previous):
+        from updates import version
+        from updates_ui import log_update, updater
+        try:
+            if not previous or version(previous) >= version(VERSION):
+                return
+        except ValueError:
+            return
+        log_update(updater(), "Version opened", version=VERSION)
+        self.news, strip = panel("toast", pad=(10, 4, 10, 4), vertical=False)
+        title = label("", "positive")
+        clipped(title, f"New in {VERSION}   ·   Reopen chats at the latest reply, collapse Chats and track elapsed time.")
+        strip.addWidget(title, 1)
+        strip.addWidget(button("What’s new", lambda: self.dialog(WhatsNew), "link"))
+        strip.addWidget(button("Dismiss", self.dismiss_news, "compact"))
+        self.outer_content.addWidget(self.news)
+
+    def dismiss_news(self):
+        if self.news:
+            self.news.hide()
+            self.news.deleteLater()
+            self.news = None
+
+    def add_tool(self, title, action, section="Project tools"):
+        if section not in self.tool_sections:
+            self.tool_sections[section] = QMenu(section, self)
+        return self.tool_sections[section].addAction(title, action)
+
+    def open_tools(self):
+        menu = QMenu(self)
+        for section in self.tool_sections.values():
+            menu.addMenu(section)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(self.tools.mapToGlobal(self.tools.rect().topLeft()))
+
+    def fullscreen(self):
+        if self.host.isFullScreen():
+            if self.was_maximised:
+                self.host.showMaximized()
+            else:
+                self.host.showNormal()
+        else:
+            self.was_maximised = self.host.isMaximized()
+            self.host.showFullScreen()
+
     def open_updates(self):
-        from updates_ui import UpdateDialog
-        self.dialog(UpdateDialog)
+        self.dialog(Preferences, "Updates")
+
+    def open_preferences(self):
+        if self.update_btn.isVisible():
+            self.open_updates()
+        else:
+            self.dialog(Preferences)
 
     def monitor(self):
         from monitor_ui import Monitor
@@ -217,21 +325,35 @@ class Home(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        short = event.size().height() < 674
+        self.apply_density()
+
+    def apply_density(self):
+        compact = self.ws.settings.get("compactMode", False)
+        screen = self.screen().availableGeometry()
+        tiny = self.height() < 550 or screen.height() < 600
+        narrow = self.width() < 945 or screen.width() < 945
+        short = self.height() < 674 or compact or tiny
+        self.logo.setVisible(not compact and self.width() >= 1050 and not narrow)
+        self.toolbar.setContentsMargins(*((8, 4, 8, 4) if narrow or tiny else (12, 5, 12, 5) if compact else
+                                          (14, 7, 14, 7) if short else (18, 10, 18, 10)))
+        self.toolbar.setSpacing(1 if narrow else 3 if compact else 6)
+        self.time.setVisible(self.width() >= 970 and not compact)
         detail=self.dashboard.detail_content
-        dense=event.size().height()<760
+        dense=self.height()<760 or compact
         detail.setSpacing(4 if dense else 9)
         detail.setContentsMargins(*((10,8,10,8) if dense else (14,14,14,14)))
-        self.outer_content.setSpacing(8 if short else 13)
-        self.outer_content.setContentsMargins(*((14, 8, 14, 6) if short else (18, 14, 18, 10)))
+        self.outer_content.setSpacing(4 if tiny else 8 if short else 13)
+        self.outer_content.setContentsMargins(*((9, 4, 9, 4) if tiny else
+                                                (14, 8, 14, 6) if short else (18, 14, 18, 10)))
+        self.banner.layout().setContentsMargins(*((9, 2, 9, 2) if tiny else (14, 9, 14, 9)))
         for metric in (self.codex, self.reserve, self.api, self.credit, self.pc):
-            metric.caption.setVisible(not short)
-            metric.layout().setSpacing(2 if short else 4)
-            metric.layout().setContentsMargins(*((10, 4, 10, 5) if short else (13, 9, 13, 11)))
+            metric.density(short, tiny)
 
     def go(self, index):
         self.nav.button(index).setChecked(True)
         self.pages.setCurrentIndex(index)
+        if self.news:
+            self.news.setVisible(not self.state["approvals"] and index in (0, 1))
         self.metrics.setVisible(index != 3 or not self.chat.focus.isChecked())
         if index != 3:
             self.chat.speaker.stop(False)
@@ -266,8 +388,18 @@ class Home(QWidget):
 
     def after_delete(self, target, clears_chat):
         if target.kind == "chat":
-            self.chat.drafts.pop(target.ident, None)
-            self.chat.file_drafts.pop(target.ident, None)
+            from chat_state import key_id
+            ids = getattr(self.ws, "deleted_chat_ids", None) or {target.ident}
+            self.ws.deleted_chat_ids = frozenset()
+            clears_chat = clears_chat or self.chat.last_draft in ids
+            for ident in ids:
+                self.alerts.forget_thread(target.profile, ident)
+                self.chat.drafts.pop(ident, None)
+                self.chat.file_drafts.pop(ident, None)
+                self.chat.read_state.seen.pop(key_id(target.profile, ident), None)
+                self.chat.read_state.unread.discard((target.profile, ident))
+            # An undo entry can contain both thread text and attachment bytes.
+            self.chat.undo.forget(target.profile, ids)
             if clears_chat and not self.ws.chat.thread:
                 self.chat.files.clear()
                 self.chat.files_changed()
@@ -344,7 +476,7 @@ class Home(QWidget):
         if not self.ws.owner or profile not in self.ws.catalog:
             self.note("Refresh and connect the matching account for this profile.")
             return False
-        if self.ws.active or self.ws.media or self.chat.reading_files:
+        if self.ws.active or self.ws.media or self.ws.side_request or self.chat.reading_files:
             self.note("Finish the active task, file import or message before switching profiles.")
             return False
         detail = ("Your draft, attachments and any imported conversation will move into the new chat. " if carry else "")
@@ -368,7 +500,7 @@ class Home(QWidget):
             from media_ui import MediaDialog
             if isinstance(self.active_dialog, MediaDialog):
                 self.active_dialog.reject()
-        if not stopping and (self.ws.chat.busy or self.ws.media or self.ws.settings["enabled"]):
+        if not stopping and (self.ws.chat.busy or self.ws.media or self.ws.side_request or self.ws.settings["enabled"]):
             self.refresh()
             return
         cleared = self.state["projectKey"] or self.state["api"].get("connected")
@@ -503,7 +635,7 @@ class Home(QWidget):
                   "Screenshots" if screen else "Off")
         self.pc.set(detail, (str(len(settings["apps"])) + " selected   ·   " if apps else "") +
                     ("Ask first" if apps or screen else "Approval required"))
-        can_stop = settings["enabled"] or s["chat"]["busy"] or bool(self.ws.media or self.ws.runs)
+        can_stop = settings["enabled"] or s["chat"]["busy"] or bool(self.ws.media or self.ws.runs or self.ws.side_request)
         label = "Stop all" if can_stop else "Enable queue"
         self.stop.setToolTip("Stop tasks and clear desktop access and session-only keys. Saved keys stay." if can_stop
                              else "Enable dispatch. Manual tasks wait for Run once.")
@@ -522,6 +654,8 @@ class Home(QWidget):
             text = "Paid media request in progress"
         elif s["chat"]["busy"]:
             text = "Direct chat running   ·   " + ("Queue enabled" if settings["enabled"] else "Queue stopped")
+        elif self.ws.side_request:
+            text = "Side conversation running"
         elif not settings["enabled"]:
             text = "Finishing current turns · new starts paused" if active else "Queue stopped"
         elif len(s.get("streams", {})) > 1:
@@ -554,6 +688,11 @@ class Home(QWidget):
                 self.host.lost_account()
                 return
             self.show_metrics()
+            self.alerts.observe(self)
+            count = self.alerts.unread(s["settings"])
+            self.notifications.setText("Notifications" + (f" · {count}" if count else ""))
+            self.notifications.setToolTip(self.alerts.error or "Queue, approvals, allowance, spending and system alerts")
+            self.questions.refresh()
             sharing = s["chat"]["thread"] in self.ws.sync.active
             self.sync_button.setText("Sync •" if sharing else "Sync")
             self.sync_button.setToolTip(("Sharing new replies until locked or paused.\n" if sharing else "") +
@@ -578,9 +717,13 @@ class Home(QWidget):
                      "Update available" if monitor and monitor.offer else "Updates")
             if self.update_btn.text()!=badge:
                 self.update_btn.setText(badge)
-                self.update_btn.setObjectName("compact" if badge=="Updates" else "primary")
-                self.update_btn.style().unpolish(self.update_btn)
-                self.update_btn.style().polish(self.update_btn)
+                self.update_btn.setVisible(badge != "Updates")
+                self.prefs.setText("Settings" if badge == "Updates" else "Settings •")
+                self.prefs.setToolTip("Settings → Updates" if badge == "Updates" else badge + " · Settings → Updates")
+            if self.news:
+                # A normal verified upgrade also sets recovery_notice. The separate
+                # Review saved work link stays available alongside these highlights.
+                self.news.setVisible(not s["approvals"] and self.pages.currentIndex() in (0, 1))
             self.banner.setVisible(bool(s["approvals"]))
             self.update_status()
         finally:

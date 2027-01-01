@@ -440,7 +440,10 @@ def main():
         print(json.dumps({"error": "The browser check stopped unexpectedly."}), flush=True)
         app.exit(1)
 
-    if sys.argv[1] == "check":
+    if sys.argv[1] == "surface":
+        from browser_surface import Surface
+        runner = Surface(app, Browser, json.loads(sys.stdin.buffer.readline(65536)))
+    elif sys.argv[1] == "check":
         sys.excepthook = failed
         folder, entry, steps, pictures = json.loads(sys.stdin.buffer.readline(65536))
         runner = Runner(app, Site(folder, entry), test_steps(steps), pictures)

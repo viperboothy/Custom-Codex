@@ -8,7 +8,8 @@ import tempfile
 import json
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "3.0.6"
+VERSION = "4.0.0"
+BUILD_LABEL = "Development preview"
 APP_NAME = "Custom Codex"
 WINDOWS = sys.platform == "win32"
 MAC = sys.platform == "darwin"
@@ -88,7 +89,7 @@ def child_options():
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
 
 
-def atomic_json(path, data):
+def atomic_json(path, data, *, max_bytes=None):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = None
     try:
@@ -97,6 +98,8 @@ def atomic_json(path, data):
             tmp = Path(out.name)
             json.dump(data, out)
             out.flush()
+            if max_bytes is not None and os.fstat(out.fileno()).st_size > max_bytes:
+                raise OverflowError("File exceeds the local size limit.")
             os.fsync(out.fileno())
         os.replace(tmp, path)
     finally:
