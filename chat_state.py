@@ -59,14 +59,19 @@ def task_status(job):
     return job.get("waitReason") if status == job["state"] and job.get("waitReason") else status
 
 
-def thread_statuses(jobs):
+def thread_tasks(jobs):
+    from task_archive import is_archived
     current = {}
     for job in jobs:
-        if job.get("thread"):
+        if job.get("thread") and not is_archived(job):
             key = job["profile"], job["thread"]
             if key not in current or task_order(job) > task_order(current[key]):
                 current[key] = job
-    return {key: task_status(job) for key, job in current.items()}
+    return current
+
+
+def thread_statuses(jobs):
+    return {key: task_status(job) for key, job in thread_tasks(jobs).items()}
 
 
 def load_drafts(ws, profile):

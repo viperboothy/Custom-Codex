@@ -320,8 +320,16 @@ class NotificationCentre(Dialog):
             if job and target == "project":
                 home.dialog(project_budget, self.profile, job["folder"])
             elif job:
-                home.go(1)
-                home.queue.select_job(e["job"])
+                from task_archive import is_archived
+                if is_archived(job):
+                    from archive_ui import open_history
+                    open_history(home)
+                elif job["state"] in ("Review", "Failed"):
+                    from status_ui import open_status
+                    open_status(home, job["id"])
+                else:
+                    home.go(1)
+                    home.queue.select_job(e["job"])
             else:
                 home.note("This task is no longer in the queue.")
         elif target == "chat":

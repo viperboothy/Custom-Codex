@@ -21,6 +21,7 @@ from models import SPEED_NAMES, task_selection
 from routing import DIRECT_PAID, FOLDER_OPTIONS, chat_rule, project_rule
 from settings_ui import Access, Billing, confirm_api
 import chat_state
+from task_archive import is_archived
 from transcript_ui import Transcript, FindMessages, shortcut, timestamp
 from task_stats import clock_text, stamp
 from local_undo import Undo
@@ -31,12 +32,32 @@ from ui_parts import Combo, Dialog, button, clipped, col, label, layout, line, m
 USER = Qt.ItemDataRole.UserRole
 IN_PROGRESS = int(USER) + 1
 PROJECT_GROUP = int(USER) + 2
+STATUS_TASK = int(USER) + 3
+
+
+def status_area(rect):
+    return QRect(rect.right() - 30, rect.bottom() - 29, 28, 27)
 
 
 class ChatRows(QStyledItemDelegate):
     """Keep a live conversation visible even when Qt selects or disables a different row."""
     def paint(self, painter, option, index):
         active, group = index.data(IN_PROGRESS), index.data(PROJECT_GROUP)
+        target = index.data(STATUS_TASK)
+        if target:
+            from PySide6.QtWidgets import QStyleOptionViewItem
+            from appearance import paint
+            area = status_area(option.rect)
+            painter.save()
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(paint("#233b41"))
+            painter.drawRoundedRect(area.adjusted(2, 1, -2, -1), 6, 6)
+            painter.setPen(paint("#81e8c8"))
+            painter.drawText(area, Qt.AlignmentFlag.AlignCenter, "↗")
+            painter.restore()
+            option = QStyleOptionViewItem(option)
+            option.rect = option.rect.adjusted(0, 0, -31, 0)
         if not active and not group:
             return super().paint(painter, option, index)
         from appearance import paint
@@ -176,7 +197,7 @@ def chat_allowance(job, rule):
 
 def chat_tasks(state):
     chat = state["chat"]
-    return [j for j in state["jobs"] if chat["thread"] and j["thread"] == chat["thread"]
+    return [j for j in state["jobs"] if chat["thread"] and j["thread"] == chat["thread"] and not is_archived(j)
             and j["profile"] == chat["profile"] and j["folder"] == chat["folder"]]
 
 
@@ -220,7 +241,9 @@ class QueueComparison(Dialog):
         self.choice = Combo("Linked task", [(k, j["title"] + "   ·   " + chat_state.task_status(j))
                                            for k, j in self.rows.items()],
                             active["id"] if active else None)
-        self.body.addWidget(self.choice)
+        self.status_button = button("Open status", self.open_status, "link")
+        self.status_button.setEnabled(bool(self.rows))
+        self.body.addLayout(row((self.choice, 1), self.status_button))
         self.folder = label("", "muted")
         self.body.addWidget(self.folder)
         self.values = []
@@ -245,6 +268,11 @@ class QueueComparison(Dialog):
                   "approval. Copying leaves your draft unsent and never grants desktop access.")
         self.choice.currentIndexChanged.connect(self.compare)
         self.compare()
+
+    def open_status(self):
+        from status_ui import open_status
+        self.reject()
+        open_status(self.home, self.choice.currentData())
 
     def compare(self, *_):
         from routing import FALLBACKS
@@ -310,6 +338,8 @@ class ChatPage(QWidget):
         self.last_draft = None
         self.draft_dirty = False
         self.status_by_thread = {}
+        self.tasks_by_thread = {}
+        self.status_pressed = None
         self.files, self.file_drafts, self.submitted = [], {}, None
         self.reading_files = False
         self.prepared.connect(self.got_files)
@@ -475,6 +505,7 @@ class ChatPage(QWidget):
         self.completion = MentionCompletion(self)
         self.chats.installEventFilter(self)
         self.chat_view = self.chats.viewport()
+        self.chats.setMouseTracking(True)
         self.chat_view.installEventFilter(self)
         self.prompt.textChanged.connect(self.enable_send)
         self.prompt.textChanged.connect(self.draft_changed)
@@ -848,6 +879,24 @@ class ChatPage(QWidget):
         self.select(project="", origin=snapshot)
 
     def eventFilter(self, target, event):
+        if target is getattr(self, "chat_view", None) and event.type() in (
+                QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseMove):
+            point = event.position().toPoint()
+            index = self.chats.indexAt(point)
+            ident = index.data(STATUS_TASK) if index.isValid() and status_area(self.chats.visualRect(index)).contains(point) else None
+            if event.type() == QEvent.Type.MouseMove:
+                self.chat_view.setCursor(Qt.CursorShape.PointingHandCursor if ident else Qt.CursorShape.ArrowCursor)
+            elif event.button() == Qt.MouseButton.LeftButton:
+                if event.type() == QEvent.Type.MouseButtonPress:
+                    self.status_pressed = ident
+                    if ident:
+                        return True
+                elif self.status_pressed:
+                    expected, self.status_pressed = self.status_pressed, None
+                    if ident == expected:
+                        from status_ui import open_status
+                        open_status(self.home, ident)
+                    return True
         if (event.type() in
                 (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease) and target is self.chat_view
                 and event.button() == Qt.MouseButton.RightButton):
@@ -868,6 +917,11 @@ class ChatPage(QWidget):
                     self.delete_chat()
                 return True
             item = self.chats.currentItem()
+            if item and item.data(STATUS_TASK) and key == Qt.Key.Key_Right:
+                if not event.isAutoRepeat():
+                    from status_ui import open_status
+                    open_status(self.home, item.data(STATUS_TASK))
+                return True
             if item and item.data(PROJECT_GROUP) and key in (
                     Qt.Key.Key_Right, Qt.Key.Key_Left, Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 if not event.isAutoRepeat():
@@ -1245,7 +1299,7 @@ class ChatPage(QWidget):
             self.home.note(str(exc))
 
     def queue_task(self, item):
-        return max((j for j in self.home.state["jobs"] if j["profile"] == self.profile
+        return max((j for j in self.home.state["jobs"] if j["profile"] == self.profile and not is_archived(j)
                     and j["thread"] == item["id"] and j["folder"] == item.get("cwd")),
                    key=chat_state.task_order, default=None)
 
@@ -1268,6 +1322,8 @@ class ChatPage(QWidget):
         menu.entry("Open chat", lambda: self.select(thread=thread))
         queued = self.queue_task(current)
         if queued:
+            from status_ui import open_status
+            menu.entry("Open task status", lambda: open_status(self.home, queued["id"]))
             menu.entry("Open in queue", lambda: self.queue_chat(current))
         if not queued or queued["state"] in ("Done", "Failed"):
             task = menu.entry("Queue a task…", lambda: self.queue_chat(current, new=True))
@@ -1429,6 +1485,11 @@ class ChatPage(QWidget):
                 entry.setFont(font)
             entry.setData(IN_PROGRESS, active)
             entry.setData(Qt.ItemDataRole.AccessibleTextRole, title + " · " + desc)
+            task = self.tasks_by_thread.get((owner, ident))
+            if (task and not other and not t.get("starting") and task["folder"] == path
+                    and (not active or task["state"] == "Running")):
+                entry.setData(STATUS_TASK, task["id"])
+                entry.setData(Qt.ItemDataRole.AccessibleDescriptionRole, "Right arrow opens task status")
             if t.get("starting"):
                 entry.setFlags(Qt.ItemFlag.NoItemFlags)
             else:
@@ -1436,6 +1497,8 @@ class ChatPage(QWidget):
             entry.setSizeHint(QSize(1, 55))
             entry.setToolTip("\n".join(x for x in [title, "In progress" if active else "", collection,
                              status, t.get("starting") or project_name, path, now_text(t.get("updated"))] if x))
+            if entry.data(STATUS_TASK):
+                entry.setToolTip(entry.toolTip() + "\nOpen task status  ·  ↗ or Right arrow")
             current = not t.get("starting") and not other and (
                 t["id"] == chat["thread"] or self.draft_rows.get(t["id"]) == self.last_draft)
             groupable = project and not (info.get("pinned") or is_draft or t.get("starting"))
@@ -1746,7 +1809,8 @@ class ChatPage(QWidget):
                                         if t.get("active") and not t.get("archived"))
         if (chat["busy"] or chat.get("following")) and chat["thread"]:
             self.running_threads.add((profile, chat["thread"]))
-        self.status_by_thread = chat_state.thread_statuses(state["jobs"])
+        self.tasks_by_thread = chat_state.thread_tasks(state["jobs"])
+        self.status_by_thread = {k: chat_state.task_status(j) for k, j in self.tasks_by_thread.items()}
         if chat["thread"] and any(a.get("jobId") == chat["id"] for a in state["approvals"]):
             self.status_by_thread[profile, chat["thread"]] = "Approval needed"
         for pair in state.get("pendingQuestions", []):
@@ -1754,7 +1818,8 @@ class ChatPage(QWidget):
         key = (profile, state["revision"], chat["id"], chat["thread"], chat["folder"], chat.get("project"),
                bool(self.files), tuple(self.drafts), tuple(self.file_drafts), state["settings"].get("persistDrafts"),
                self.isVisible() and self.log.at_bottom() and not self.window().isMinimized(),
-               tuple(self.status_by_thread.items()), bool(self.prompt.toPlainText()), bool(chat["loading"]),
+               tuple(self.status_by_thread.items()), tuple(j["id"] for j in self.tasks_by_thread.values()),
+               bool(self.prompt.toPlainText()), bool(chat["loading"]),
                chat["busy"], tuple((j["id"], j.get("thread"), j["title"]) for j in live_jobs),
                frozenset(self.running_threads), tuple((j["profile"], j["folder"]) for j in state["jobs"]),
                tuple((p["key"], p["name"], tuple(p["folders"])) for p in projects))

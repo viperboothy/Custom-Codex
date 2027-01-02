@@ -56,6 +56,7 @@ def money(title, places=2):
 
 
 def health_report(home, profile, folder, store, details=None):
+    from task_archive import is_archived
     state = home.ws.view()
     jobs = [j for j in state["jobs"] if j["profile"] == profile and j["folder"] == folder]
     project = next(
@@ -128,9 +129,10 @@ def health_report(home, profile, folder, store, details=None):
         sections += ["Open Browser preview and select Verify all sizes to create a report."]
     if todo:
         sections += ["", "LEFT TO DO"] + ["• " + step["step"] for step in todo]
-    if jobs:
+    current = [job for job in jobs if not is_archived(job)]
+    if current:
         sections += ["", "QUEUE   ·   " + ("Enabled" if state["settings"]["enabled"] else "Off")]
-        for job in jobs:
+        for job in current:
             recent = next(
                 (
                     e["text"]

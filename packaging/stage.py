@@ -23,7 +23,7 @@ chat_state.py transcript_ui.py local_undo.py message_tools.py local_context.py c
 live_control.py live_ui.py side_session.py side_chat.py
 local_health.py notifications_ui.py support_ui.py research_ui.py release_notes.json
 roadmap.py roadmap_files.py roadmap_ui.py roadmap_work.py queue_agents.py context_menus.py
-batch_defaults.py batch_ui.py
+batch_defaults.py batch_ui.py task_archive.py archive_ui.py status_ui.py
 appearance.py browser_window.py check_controls.py dev_server.py project_health.py project_history.py project_spend.py run_checks.py web_reports.py
 sync_center.py handoff.py project_brief.py local_sync.py project_setup.py project_wizard.py attachments.py chat_context.py chat_sync.py chat_tools_ui.py media_api.py media_ui.py speech.py
 updates.py updates_ui.py github_updates.py update_key.py chat_ui.py conversation.py credit_link.py credit_manifest.json credit_worker.js credit_reader.user.js credit_setup.html credit_setup.js

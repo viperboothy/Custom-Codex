@@ -1,12 +1,29 @@
 # Custom Codex 4.0.0 · Development preview
 
-1 January 2027 · Prerelease 1 · Changes since 3.0.6
+January 2027 · Prerelease 2 · Changes since 3.0.6
 
 Open a saved chat, follow a live reply, and send a correction without starting another task. Review a plan, make a project goal and track what still needs approval or testing. This guide covers the changes in the local preview.
 
 **Before you try it** — Extract the whole archive into a fresh directory in a disposable OS account. Use a sample project. Keep your installed copy and its data intact. Two folders under one OS user can share settings, queued work, local history and account credentials. Check **Settings → About** for the application version. The full preview archives are unsigned. Use a full download to test this version. The stable update channel stays on 3.0.6.
 
 **What stays local** — Boards, skill copies, drafts, reports, notifications and previews use this computer. Nothing in Help & Support uploads reports. The app still sends the messages and context you choose through the existing Codex and approved API connections. A side question, compaction, a follow-up or a team can consume additional allowance. Existing optional update checks, local sync, billing, browser and project permissions retain their own controls. Keep sensitive data out of shared exports.
+
+## Open a status
+
+Click the **Status** cell in Queue or the **Progress** cell in Projects. With the cell focused, **Enter** and **Space** also work. Selecting multiple tasks keeps the cells in selection mode.
+
+- **Review** opens that task’s saved reply for the current run and highlights a decision heading when it finds one. Scroll up for earlier context. When the reply is unavailable, the window shows the available outcome, checks and open steps. It never substitutes a different task’s answer.
+- A pending question or approval opens the matching request. A running task opens its output. A team awaiting review opens the team or roadmap. Checks and failed prerequisites have separate links when available. Opening a status grants no permission and starts no task.
+- In Projects, a file hold leads to the matching folder checks. If several tasks need review, choose one by name. You can also click the status in Monitor or use the **↗** arrow on a linked chat. Press the right arrow key on a linked chat to open its task without switching conversations.
+
+## Start a new project cycle
+
+1. Select the project and choose **Archive tasks…**. With older work already archived, choose **Task archive** and select **Completed**. You can also right-click a completed task or project block in Queue.
+2. Choose the completed tasks to put away. Search by title or folder and use **Select visible** to select matches. Filtering clears hidden selections. Check the percentage, then choose **Archive selected**.
+3. The project now counts only current tasks. With none remaining it reads **0%**. Add four new tasks and finish one for **25%**. Project file checks, goals and manual checklists keep their own evidence.
+4. To bring work back, choose **Task archive → Archived**, select the tasks and choose **Restore selected**. The Queue view menu also has **Archived tasks…**, even if the project is now hidden or gone. Restored tasks stay completed and count toward progress again.
+
+Archiving keeps tasks, available results, usage, prerequisite links and chats on this computer. It does not free disk space or erase activity. Running, paused, unconfirmed and review tasks stay visible. For an eligible **Turn finished** reply, review the work first. If it is complete, choose **Queue → More → Mark task complete…**. Switch to the task’s profile to archive or restore it.
 
 ## Right-click shortcuts
 

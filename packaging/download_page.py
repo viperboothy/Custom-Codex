@@ -88,7 +88,9 @@ def make_page():
 <li>For background work, select an existing project or add a folder. Choose <b>Continue in queue</b> or <b>New task here</b> and review the instructions.</li>
 <li>Choose manual start or <b>Run and auto-resume</b>, then click <b>Queue task</b>. For an active chat, use <b>Queue for later</b> and start it manually after the current turn ends.</li>
 <li>Keep the computer awake and the app running. You can enable background launch in Settings.</li></ol></details>
-<details open><summary>New in {VERSION} · Prerelease 1</summary>
+<details open><summary>New in {VERSION} · Prerelease 2</summary>
+<p>Select a task status or project progress to see the request, review, check or live output. Use the arrow on a linked chat to see its task.</p>
+<p>In Projects, choose <b>Archive tasks</b> to put away completed work. Check the new percentage before confirming. Restore tasks from the archive whenever you need them.</p>
 <p>Right-click a project heading in Queue and choose <b>Set batch defaults</b>. Apply a model, effort, speed and worker count to checked tasks and future work in the project. Review each team and budget before starting.</p>
 <p>In Queue or the project picker, select one task and choose <b>Split into agents</b>. A paused checklist can use a team for the next unfinished item. Choose 2–8 workers and enter a combined token limit or tick <b>No limit</b>. Your Codex allowance, reserve, daily limits and individual caps still apply. Review the lead’s plan. Readers can share a folder. Overlapping edits take turns.</p>
 <p>Right-click a task, block, chat, project or roadmap item for its actions. Use <b>Shift+F10</b> on a focused row. Right-click an empty area of the main window to navigate or open Settings.</p>

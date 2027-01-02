@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QFileDialog, QListWidget, QListWidgetItem, QMenu,
                                QWidget, QSizePolicy)
 
 from review_ui import ReviewIndex, open_project
+import archive_ui
 from project_review import summaries, REVIEW
 from inventory import GOALS, TURN, assignment, clean_text, project_rows
 from chat_tools_ui import Notebook
@@ -18,7 +19,7 @@ from roadmap_ui import open_board
 from routing import FALLBACKS, PRIORITIES, project_rule
 from workspace import project_folder
 from settings_ui import CHECKED, Checklist, Rules, confirm_api, tick_item
-from ui_parts import (Combo, ReadDialog, button, clipped, col, label, layout, line, message,
+from ui_parts import (Combo, ReadDialog, StatusLink, button, clipped, col, label, layout, line, message,
                       now_text, panel, row, scroller, separator)
 
 
@@ -166,9 +167,12 @@ class Dashboard(QWidget):
         self.memory = button("Memory", lambda: self.home.dialog(Notebook, self.selection), "link",
                              "Saved notes about the build, decisions and remaining work")
         detail.addLayout(row((self.name, 1), self.memory, self.overview))
-        self.meta = label("", "muted", wrap=True)
+        self.meta = StatusLink(wrap=True)
         self.queue_summary = label("", "tag", wrap=True)
-        detail.addWidget(self.queue_summary)
+        self.history = button("Task archive", self.show_history, "link",
+                              "Archive completed tasks or restore tasks from an earlier cycle")
+        self.history.hide()
+        detail.addLayout(row((self.queue_summary, 1), self.history))
         self.queue_tasks = button("Open in queue", self.view_tasks, "link",
                                   "Select tasks in this project to queue, start or open individually")
         self.queue_tasks.hide()
@@ -219,7 +223,7 @@ class Dashboard(QWidget):
         self.delete_chat = button("Delete chat…", lambda: self.home.delete_chat(self.selected_thread()),
                                   "remove", "Permanently delete the selected chat")
         detail.addLayout(row((self.chat, 1), self.delete_chat))
-        self.chat_info = label("", "muted", wrap=True)
+        self.chat_info = StatusLink(wrap=True)
         detail.addLayout(row((self.chat_info, 1), self.last_text))
         self.new_here = button("New task here", self.start_task)
         self.resume = button("Continue in queue", self.continue_chat, "primary")
@@ -238,7 +242,8 @@ class Dashboard(QWidget):
             return
         key = project["key"]
         menu.current = lambda: bool(self.selection and self.selection["key"] == key and self.isVisible())
-        menu.buttons(self.overview, self.queue_tasks, self.roadmap)
+        menu.entry("Open project status", lambda: self.click(project, 1), key not in self.hidden)
+        menu.buttons(self.overview, self.queue_tasks, self.history, self.roadmap)
         from batch_ui import available, open_defaults
         menu.entry("Set batch defaults…",lambda: open_defaults(self.home,key),available(self.home,key))
         menu.addSeparator()
@@ -267,9 +272,9 @@ class Dashboard(QWidget):
         chat = state["chat"]
         current_chat = (chat["profile"], chat["project"], chat["thread"]) if chat["busy"] else None
         key = (self.reviews.revision,current_chat, state["revision"], settings["projects"], settings["checklists"], settings.get("hiddenProjects"), settings.get("addedProjects"), settings["profile"],
-               settings["archived"], [(j["id"], j["state"], j["thread"], j.get("modified"),
+               settings["archived"], [(j["id"], j["profile"], j["state"], j["thread"], j.get("modified"),
                                       j.get("plan"), j.get("chatHold"), j.get("waitForRelease"), j.get("queueProject"),
-                                      j.get("taskStatus"), j.get("taskDetail")) for j in jobs])
+                                      j.get("taskStatus"), j.get("taskDetail"), j.get("taskArchive")) for j in jobs])
         self.scanning = state["scanning"]
         if key != self.last:
             self.last = key
@@ -297,7 +302,7 @@ class Dashboard(QWidget):
         names = sum(r["kind"] == "project" for r in self.projects)
         folders = len(self.projects) - names
         copy = f"{names + folders} projects   ·   " + (
-                "Syncing local chats…" if self.scanning else "Click a priority or API rule to change it")
+                "Syncing local chats…" if self.scanning else "Click a status for details, or a priority or API rule to change it")
         if warnings:
             copy = "  ".join(k + " · " + v for k, v in warnings.items())
         clipped(self.hint, copy)
@@ -380,6 +385,10 @@ class Dashboard(QWidget):
             self.empty_message()
 
     def click(self, project, column):
+        if column == 1:
+            from status_ui import open_project_status
+            open_project_status(self.home, project["key"])
+            return
         if column < 2 or not project["folders"]:
             return
         prop = "priority" if column == 2 else "fallback"
@@ -414,7 +423,7 @@ class Dashboard(QWidget):
         return success
 
     def double_click(self, index):
-        if index.isValid() and index.column() < 2 and self.selection:
+        if index.isValid() and index.column() == 0 and self.selection:
             self.show_overview()
 
     def toggle_visibility(self):
@@ -441,6 +450,10 @@ class Dashboard(QWidget):
                 self.table.scrollTo(self.table.records.index(i, 0))
                 self.show_detail(row)
                 break
+
+    def show_history(self):
+        if self.selection:
+            archive_ui.open_history(self.home, self.selection["key"])
 
     def view_tasks(self):
         ids = {j["id"] for j in (self.selection or {}).get("jobs", [])}
@@ -472,7 +485,14 @@ class Dashboard(QWidget):
         elif checklist and checklist != status:
             status = "Checklist · " + checklist + "   ·   " + status
         self.meta.setText(status + "   ·   " + now_text(p["updated"]))
+        self.meta.set_action((lambda: self.click(p, 1)) if p["key"] not in self.hidden else None)
+        self.meta.setToolTip("Open project status" if self.meta.action else "")
         complete = queue_completion(p)
+        candidates, archived = archive_ui.members(p, self.home.state["settings"]["profile"])
+        self.history.setVisible(bool(candidates or archived) and p["key"] not in self.hidden)
+        self.history.setText(f"Task archive ({len(archived)})" if archived else "Archive tasks…")
+        if archived and not complete:
+            complete = f'{len(p["jobs"])} current  ·  {len(archived)} archived'
         self.queue_summary.setText(complete)
         self.queue_summary.setVisible(bool(complete))
         reason = p.get("checklistDetail")
@@ -495,11 +515,12 @@ class Dashboard(QWidget):
         self.meter.setVisible(bool(progress))
         if progress:
             done, total, source = progress
-            caption = f"{progress_percent(done,total)}  ·  {done}/{total}   {source}"
+            caption = (f"{progress_percent(done,total)}  ·  {done}/{total}   {source}" if total
+                       else "0%  ·  Ready for new tasks")
             files = ", ".join(r.name for r in p.get("diskReviews",{}).values())
             clipped(self.progress, caption, caption + ("  ·  " + files if source.startswith("Project file") else ""))
             self.meter.setAccessibleDescription(f"{source} · {done} of {total} complete")
-            self.meter.setRange(0, total)
+            self.meter.setRange(0, max(1, total))
             self.meter.setValue(done)
         else:
             clipped(self.progress, "Remaining work")
@@ -632,6 +653,9 @@ class Dashboard(QWidget):
         self.resume.setText("Open in queue" if self.job_id else
                             "Queue for later" if t and t["active"] and not t.get("archived") else "Continue in queue")
         self.chat_info.setText(note)
+        from status_ui import open_status
+        self.chat_info.set_action((lambda: open_status(self.home, self.job_id)) if self.job_id else None)
+        self.chat_info.setToolTip("Open task status" if self.job_id else "")
 
     def activate_profile(self):
         profile = (self.selected_thread() or {}).get("profile", self.selection["profile"])

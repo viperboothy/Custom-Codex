@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QMenu, QPr
 from accounts import remember
 from approval_ui import ApprovalCentre
 from approval_policy import remaining
-from ui_parts import Combo, line
+from ui_parts import Combo, StatusLink, line
 from dashboard import Dashboard
 from chat_ui import ChatPage
 from delete_ui import ConfirmDelete
@@ -239,7 +239,7 @@ class Home(QWidget):
         for page in (self.dashboard, self.queue, self.activity, self.chat):
             self.pages.addWidget(page)
         content.addWidget(self.pages, 1)
-        self.status = label("", "positive")
+        self.status = StatusLink("positive")
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.time = label("", "muted")
         self.approval_btn = button("Approvals", lambda: self.dialog(ApprovalCentre), "link")
@@ -647,6 +647,26 @@ class Home(QWidget):
             self.stop.style().unpolish(self.stop)
             self.stop.style().polish(self.stop)
 
+    def open_status(self):
+        from status_ui import open_status
+        state = self.state
+        if self.toast:
+            return
+        if state["chat"]["busy"] or self.ws.media or self.ws.side_request:
+            self.go(3)
+            return
+        running = [j for j in state["jobs"] if j["state"] == "Running"]
+        if len(running) == 1:
+            open_status(self, running[0]["id"])
+        elif running:
+            self.go(1)
+            self.queue.show_running()
+        elif state["settings"]["enabled"] and not state.get("quiet") and (state["error"] or
+                allowance(state["limits"], state["settings"]["reserve"]) != "available"):
+            self.usage_details()
+        else:
+            self.go(1)
+
     def update_status(self):
         s = self.state
         settings = s["settings"]
@@ -676,7 +696,8 @@ class Home(QWidget):
             self.status.setObjectName(role)
             self.status.style().unpolish(self.status)
             self.status.style().polish(self.status)
-        clipped(self.status, self.toast or ("●   " + text), self.toast or text)
+        self.status.set_action(None if self.toast else self.open_status)
+        clipped(self.status, self.toast or ("●   " + text), self.toast or text + "\nOpen status")
         self.time.setText(settings["profile"] + "    ·    " + (
             "Usage checked " + now_text(s["checked"])[-5:] if s["checked"] else "Connecting…"))
 

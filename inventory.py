@@ -475,7 +475,14 @@ def project_rows(view):
         row["jobs"].append(job)
         row["updated"] = max(row["updated"], timestamp(job.get("modified")))
         changed.add(row["key"])
+    from task_archive import is_archived
     for row in rows:
+        # Resolve folder, chat and explicit links before separating old work.
+        archived = [j for j in row["jobs"] if is_archived(j)]
+        if archived:
+            row["archivedJobs"] = archived
+            row["jobs"] = [j for j in row["jobs"] if not is_archived(j)]
+            changed.add(row["key"])
         if row["key"] in changed:
             row["threads"].sort(key=lambda t: (t.get("archived", False), -t["updated"]))
             summarize(row, row["manual"])

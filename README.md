@@ -2,7 +2,11 @@
 
 Custom Codex is an independent desktop client for local Codex projects. Send direct messages, track your allowance and continue queued work when usage returns. The Windows, macOS and Linux downloads include a native launcher, CPython, Qt and the Codex CLI.
 
-**[4.0.0 is a prerelease for testing](https://github.com/viperboothy/Custom-Codex/releases/tag/v4.0.0-preview.1).** Read the [4.0.0 guide and release notes](RELEASE_NOTES_4.0.0.md) for the new Chat controls, task selection, Settings, project goals, coordinated work, research and previews. Test a fresh extraction in a disposable OS account. A separate extraction under the same OS user can see the existing queue, local history, preferences and credentials.
+**[4.0.0 is a prerelease for testing](https://github.com/viperboothy/Custom-Codex/releases/tag/v4.0.0-preview.2).** Read the [4.0.0 guide and release notes](RELEASE_NOTES_4.0.0.md) for the new Chat controls, task selection, Settings, project goals, coordinated work, research and previews. Test a fresh extraction in a disposable OS account. A separate extraction under the same OS user can see the existing queue, local history, preferences and credentials.
+
+**Open the review you need.** Click **Status** in Queue or **Progress** in Projects. Review opens the current task’s saved reply and takes you to a decision heading when available. Use the **↗** arrow beside a linked chat to see its task without switching chats. [How each status works](RELEASE_NOTES_4.0.0.md#open-a-status)
+
+**Start a fresh project cycle.** Choose **Projects → Archive tasks…**, select completed tasks, check the new percentage and confirm. With all old tasks archived, new work starts at 0%. Use **Task archive → Archived** to restore completed tasks. Chats, dependencies and file checks stay in place. [Archive and restore](RELEASE_NOTES_4.0.0.md#start-a-new-project-cycle)
 
 **Right-click where you are working.** Right-click a task, project, chat, block heading or roadmap row to see its actions. Use **Shift+F10** on a focused row. A right-click on an empty part of the main window offers page shortcuts and **Go to**. Text fields keep their usual editing menus.
 

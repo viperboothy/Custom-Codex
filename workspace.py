@@ -26,6 +26,7 @@ from models import SPEED_NAMES, speed_id, valid_id, validate_choice, turn_params
 import inventory
 import approval_policy as approvals
 import task_control
+import task_archive
 import task_stats
 import roadmap
 import task_limits
@@ -607,6 +608,7 @@ class Workspace:
     def _move(self, job, step):
         priority = priority_of(job, self.settings)
         peers = [j for j in self.jobs if j['profile'] == job['profile']
+                 and not task_archive.is_archived(j)
                  and sort_group(j) == sort_group(job)
                  and priority_of(j, self.settings) == priority]
         dest = peers.index(job) + step
@@ -1192,6 +1194,8 @@ class Workspace:
                 return self._selected_tasks(data)
             if op == "batch_defaults":
                 return batch_defaults.save(self, data)
+            if op in ("archive_tasks", "restore_tasks"):
+                return task_archive.save(self, data)
             if op == 'add':
                 job = self.prepare_job(data)
                 profile, folder = job['profile'], job['folder']
@@ -1370,6 +1374,8 @@ class Workspace:
                 job = next((j for j in self.jobs if j['id'] == data['id']), None)
                 if not job:
                     raise ValueError('Task no longer exists.')
+                if task_archive.is_archived(job):
+                    raise ValueError("Restore this task from the archive before changing it.")
                 if job.get("reviewTeam") and op not in ("up", "down"):
                     raise ValueError(roadmap.TEAM_HOLD)
                 if job.get("boardTask"):

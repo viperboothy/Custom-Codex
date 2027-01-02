@@ -113,6 +113,36 @@ def label(text="", kind="body", *, wrap=False, selectable=False):
     return widget
 
 
+class StatusLink(QLabel):
+    """A wrapping plain-text status that can be opened with a click, Enter or Space."""
+    def __init__(self, kind="muted", *, wrap=False):
+        super().__init__()
+        self.setObjectName(kind)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(wrap)
+        self.setMinimumWidth(1)
+        self.set_action(None)
+
+    def set_action(self, action):
+        self.action = action
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus if action else Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor if action else Qt.CursorShape.ArrowCursor)
+        self.setAccessibleDescription("Open status with Enter or Space" if action else "")
+
+    def mouseReleaseEvent(self, event):
+        if self.action and event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
+            self.action()
+        else:
+            super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if self.action and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            if not event.isAutoRepeat():
+                self.action()
+        else:
+            super().keyPressEvent(event)
+
+
 def clipped(widget, value, tooltip=None):
     widget.setText(value)
     widget.setToolTip(tooltip or value)

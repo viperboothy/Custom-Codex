@@ -16,6 +16,7 @@ import queue_policy
 import roadmap
 import shared_chat
 import batch_defaults
+import task_archive
 from locations import atomic_json
 
 MAX_BYTES = 96*1024*1024
@@ -40,7 +41,7 @@ def identity(queue):
             "missingAllowance", "missingTokens", "boardTask", "boardStage", "boardRole", "boardGate",
             "boardConfirmed", "boardPending", "boardDelegation", "boardEvidence", "boardReply", "chatMode",
             "ownerHold", "ownerCompletion", "unattended", "testCommand", "nextSettings", "instructions",
-            "milestone", "sharedChat", "teamWorkers")
+            "milestone", "sharedChat", "teamWorkers", "taskArchive")
     return dict(tasks=[{key: j.get(key) for key in keys} for j in queue["jobs"]],
                 policies={key: queue["settings"].get(key) for key in
                           ("reserve", "apiModel", "budget", "releasePlans", "permissionPolicy", *queue_policy.DEFAULTS, "queueUsage")},
@@ -77,6 +78,8 @@ def read_queue(raw):
             raise ValueError
         for j in state["jobs"]:
             task_limits.values(j)
+            if "taskArchive" in j and not task_archive.is_archived(j):
+                raise ValueError
             if type(j.get("ownerHold", False)) is not bool or (j.get("ownerHold") and
                     (j.get("auto") or j.get("once") or j["state"] != "Paused")):
                 raise ValueError

@@ -9,7 +9,7 @@ import json
 
 ROOT = Path(__file__).resolve().parent
 VERSION = "4.0.0"
-BUILD_LABEL = "Development preview"
+BUILD_LABEL = "Preview 2"
 APP_NAME = "Custom Codex"
 WINDOWS = sys.platform == "win32"
 MAC = sys.platform == "darwin"

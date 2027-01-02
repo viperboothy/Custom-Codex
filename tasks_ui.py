@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtWidgets import QBoxLayout, QButtonGroup, QCheckBox, QDialog, QFileDialog, QLabel, QWidget
+from PySide6.QtWidgets import QBoxLayout, QButtonGroup, QCheckBox, QDialog, QFileDialog, QWidget
 
 from inventory import clean_text, indexed_rows, folder_project, project_roots, queue_owners
 from locations import HOME
@@ -17,7 +17,7 @@ import queue_policy
 from queue_settings import Schedule
 from routing import FOLDER_OPTIONS, PAID_RULES, PRIORITIES, checklist_billing, project_rule, sort_group
 from settings_ui import Rules, confirm_api, confirm_task_api
-from ui_parts import (Dialog, Combo, button, clipped, col, label, layout, line, view_label,
+from ui_parts import (Dialog, Combo, StatusLink, button, clipped, col, label, layout, line, view_label,
                       message, now_text, row, scroller, separator, text_area, update_output)
 from workspace import project_folder
 
@@ -670,12 +670,10 @@ class Composer(QWidget):
             self.home.queue.editor.accept()
 
 
-class QueueLine(QLabel):
+class QueueLine(StatusLink):
     """Keep long task names and status messages out of the adjacent controls."""
     def __init__(self, text, kind):
-        super().__init__()
-        self.setTextFormat(Qt.TextFormat.PlainText)
-        self.setObjectName(kind)
+        super().__init__(kind)
         clipped(self, text)
         self.update_text(text)
 
@@ -832,6 +830,7 @@ class QueuePage(QWidget):
         self.view.setAccessibleName("Queue view · " + text)
 
     def view_menu(self):
+        from archive_ui import open_history
         from PySide6.QtWidgets import QMenu
         table = self.table
         menu = QMenu(self)
@@ -847,10 +846,12 @@ class QueuePage(QWidget):
                 action = menu.addAction(name)
                 action.setEnabled(any(h.collapsed != closed for h in table.records.headings.values()))
                 action.triggered.connect(lambda _, value=closed: table.fold_all(value))
+        menu.addSeparator()
+        menu.addAction("Archived tasks…", lambda: open_history(self.home))
         menu.popup(self.view.mapToGlobal(self.view.rect().bottomLeft()))
 
     def open_row(self, index):
-        if not self.table.records.selecting and index.column() != 3 and self.table.records.record_at(index.row()):
+        if not self.table.records.selecting and index.column() not in (1, 3) and self.table.records.record_at(index.row()):
             self.open_linked()
 
     def toggle_selection(self):
@@ -955,6 +956,7 @@ class QueuePage(QWidget):
 
     def linked_jobs(self, state, projects):
         from roadmap import in_batch
+        from task_archive import is_archived
         profile = state["settings"]["profile"]
         threads = {t["id"]: t for t in state["threads"] if not t.get("archived") and t.get("cwd")}
         # Use the dashboard's assignment, including unique roots and explicit unlinks.
@@ -962,6 +964,8 @@ class QueuePage(QWidget):
         hidden = set(state["settings"].get("hiddenProjects", ()))
         rows = []
         for job in state["jobs"]:
+            if is_archived(job):
+                continue
             row = dict(job)
             row["selectionHold"] = queue_policy.selection_hold(job, profile)
             row["question"] = (job["profile"], job["thread"]) in state.get("pendingQuestions", ())
@@ -1113,6 +1117,10 @@ class QueuePage(QWidget):
             self.home.change("fix", id=job["id"], report=job.get("webReport"))
 
     def priority_menu(self, job, column):
+        if column == 1 and not self.table.records.selecting:
+            from status_ui import open_status
+            open_status(self.home, job["id"])
+            return
         if column != 3 or not job.get("canPrioritize"):
             return
         from PySide6.QtWidgets import QMenu
@@ -1139,6 +1147,8 @@ class QueuePage(QWidget):
         return current
 
     def row_menu(self, menu, index):
+        from archive_ui import open_history
+        from task_archive import eligible
         from batch_ui import available, open_defaults, project_key
         table = self.table
         row = index.row()
@@ -1155,6 +1165,8 @@ class QueuePage(QWidget):
             outside = {j["id"] for j in jobs} - {j["id"] for j in table.records.rows}
             menu.entry("Set batch defaults…",lambda: open_defaults(self.home,key,None,outside),
                        available(self.home,key))
+            if key and any(j.get("linkedProject") == key and eligible(j) for j in jobs):
+                menu.entry("Task archive…", lambda: open_history(self.home, key))
             members = [j for j in table.records.rows if j["groupKey"] == block.key and not j.get("selectionHold")]
             def mark_block():
                 table.set_selecting(True)
@@ -1167,10 +1179,14 @@ class QueuePage(QWidget):
         elif (job := table.current()):
             if not selecting:
                 menu.current = self.menu_target(job)
+                menu.entry("Open task status", lambda: self.priority_menu(job, 1))
                 menu.buttons(self.run, self.pause, self.auto)
                 menu.addSeparator()
                 menu.buttons(self.split_agents, self.open_chat, self.open_project)
                 menu.entry("Move task to…", lambda: self.home.dialog(MoveTask, job))
+                if (eligible(job) and job.get("linkedProject")
+                        and job["profile"] == self.home.state["settings"]["profile"]):
+                    menu.entry("Archive task…", lambda: open_history(self.home, job["linkedProject"], job["id"]))
                 menu.addSeparator()
             def mark():
                 table.set_selecting(True)
@@ -1310,6 +1326,7 @@ class QueuePage(QWidget):
         if selecting:
             job = None
         self.selected = job
+        self.reason.set_action((lambda: self.priority_menu(job, 1)) if job else None)
         self.show_team_action(job)
         self.more_actions.setEnabled(bool(job))
         self.assign.setVisible(bool(job))
@@ -1398,7 +1415,7 @@ class QueuePage(QWidget):
             for control in self.run, self.auto, self.limits:
                 control.setEnabled(False)
             self.limits.setToolTip("Review the result in Projects → Roadmap first.")
-        peers = [j["id"] for j in self.home.state["jobs"] if j["profile"] == job["profile"]
+        peers = [j["id"] for j in self.jobs if j["profile"] == job["profile"]
                  and j["rule"]["priority"] == job["rule"]["priority"] and sort_group(j) == sort_group(job)]
         movable = status != "Running" and not other and job["id"] in peers
         self.up.setEnabled(movable and job["id"] != peers[0])

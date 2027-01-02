@@ -12,10 +12,11 @@ from locations import VERSION
 from routing import balance
 import project_spend
 import task_limits
+from task_archive import is_archived
 import system_usage
 from system_usage import bytes_text
 from task_stats import display_status, durations, elapsed, forecast, needs_review, report, spend, stale, stamp
-from ui_parts import (Combo, Dialog, button, clipped, col, label, panel, row, text_area, update_output,
+from ui_parts import (Combo, Dialog, StatusLink, button, clipped, col, label, panel, row, text_area, update_output,
                       now_text, message)
 
 
@@ -40,7 +41,7 @@ def cards(parent, names):
     for name in names:
         card, body = panel("card", gap=5, pad=(12,10,12,13))
         body.addWidget(label(name,"eyebrow"))
-        value = label("—","brand")
+        value = StatusLink("brand") if name == "STATUS" else label("—","brand")
         clipped(value, "—")
         body.addWidget(value)
         strip.addWidget(card,1)
@@ -152,6 +153,7 @@ class Monitor(Dialog):
         key = index.data(Qt.ItemDataRole.UserRole)
         if key:
             menu.entry("Show in monitor", lambda: self.jobs.select(key))
+            menu.entry("Open task status", lambda: self.open_status(key))
             menu.copy("Copy issue", index.data())
         menu.link(self.approvals)
 
@@ -164,6 +166,11 @@ class Monitor(Dialog):
         self.home.go(1)
         self.home.queue.select_job(self.selected)
         self.accept()
+
+    def open_status(self, ident):
+        from status_ui import open_status
+        self.accept()
+        open_status(self.home, ident)
 
     def review(self):
         from approval_ui import ApprovalCentre
@@ -208,7 +215,7 @@ class Monitor(Dialog):
         if self.home.ws.closing or self.profile!=s["settings"]["profile"]:
             self.reject()
             return
-        jobs=[j for j in s["jobs"] if j["profile"]==self.profile]
+        jobs=[j for j in s["jobs"] if j["profile"]==self.profile and not is_archived(j)]
         self.jobs.fill([(j["id"],j["title"],display_status(j)[0]+"   ·   "+j["folder"]) for j in jobs] or
                        [("","No tasks in this profile")],self.selected)
         self.selected=self.jobs.currentData()
@@ -251,6 +258,9 @@ class Monitor(Dialog):
         for widget,val in zip(self.summary,[status,elapsed(active),elapsed(waiting),
                                             f"{left:g}%" if left is not None else "Checking"]):
             clipped(widget,val)
+        self.summary[0].set_action((lambda: self.open_status(j["id"])) if j else None)
+        if j:
+            self.summary[0].setToolTip("Open task status  ·  " + status)
         clipped(self.eta, forecast(s))
         events=[e for e in s["events"] if j and e["job"]==j["id"]]
         rows=[stamp(e["time"])+"  ·  "+e["kind"]+"\n"+e["text"][:450] for e in events[-60:]]

@@ -24,20 +24,22 @@ def project_progress(r):
     """Show task progress alongside independent file checks. Keep active plans and checklists."""
     count = r.get("progress")
     jobs = r.get("jobs", ())
-    if jobs and (not count or count[2] in ("Project file", "Project files", "Queue tasks")):
+    if r.get("archivedJobs") or (jobs and (not count or count[2] in ("Project file", "Project files", "Queue tasks"))):
         return sum(map(task_complete, jobs)), len(jobs), "Queue tasks"
     return count
 
 
 def file_checks(r):
     count = r.get("progress")
-    if count and count[2].startswith("Project file") and r.get("jobs"):
+    if count and count[2].startswith("Project file") and (r.get("jobs") or r.get("archivedJobs")):
         done, total, _ = count
         return f"File checks · {done}/{total} · {total-done} open"
     return ""
 
 
 def progress_percent(done, total):
+    if not total:
+        return "0%"
     # Rounded percentages near the finish line must not imply completion.
     return "100%" if done == total else f"{min(99, round(100 * done / total))}%"
 
@@ -55,10 +57,13 @@ def project_cells(r):
     color = COLORS.get(status, TEXT)
     if count and count[2] == "Queue tasks":
         done, total, _ = count
-        caption = "1 task complete" if done == total == 1 else f"{done}/{total} tasks complete"
+        caption = ("Ready for new tasks" if not total else
+                   "1 task complete" if done == total == 1 else f"{done}/{total} tasks complete")
         subtitle = view_label(r["profile"]) + "  ·  " + caption
         progress = "Tasks · " + progress_percent(done, total)
-        color = MINT if done == total else TEXT
+        color = MINT if total and done == total else TEXT
+        if not total and not r.get("inProgress"):
+            status = f'{len(r["archivedJobs"])} archived'
         if checklist and checklist != "Completed":
             status = "Checks · " + checklist
     elif count:
@@ -178,13 +183,16 @@ class Records(QAbstractTableModel):
             lead = ""
             if role == Qt.ItemDataRole.AccessibleTextRole and col == 0 and self.in_progress(index.row()):
                 lead = "In progress · "
+            if role == Qt.ItemDataRole.AccessibleTextRole and col == 1 and not getattr(self, "selecting", False):
+                lead = "Open status · "
             return lead + first + (" · " + second if second else "")
         if role == Qt.ItemDataRole.ToolTipRole:
             if not self.projects:
                 if col == 3 and r.get("canPrioritize"):
                     return "Change this task’s next priority · Folder default " + r["folderPriority"]
                 status, detail = display_status(r)
-                return "\n".join(filter(None, (r["title"], " · ".join(filter(None,(status, detail))),
+                hint = "Open task status  ·  Enter or Space" if col == 1 and not getattr(self, "selecting", False) else ""
+                return "\n".join(filter(None, (hint, r["title"], " · ".join(filter(None,(status, detail))),
                                  shared_label(r), self.cells[pos][0][1], r["folder"],
                                  r.get("waitReason") or (r["reason"] if r["state"] != "Done" else ""),
                                  r.get("waitDetail") if status != "Blocked" else "", r.get("timeDetail"))))
@@ -193,6 +201,7 @@ class Records(QAbstractTableModel):
             if col == 1:
                 count = project_progress(r)
                 return "\n".join(dict.fromkeys(filter(None, (
+                    "Open project status  ·  Enter or Space",
                     f"{count[2]} · {count[0]}/{count[1]}" if count else "", file_checks(r), r.get("checklistStatus"),
                     r.get("checklistDetail"), r["status"], r["next"]))))
             if col == 2:
@@ -236,6 +245,13 @@ class Delegate(QStyledItemDelegate):
                                                                             max(1, area.width())))
 
         x, y, w = rect.left() + 11, rect.center().y(), rect.width() - 19
+        if index.column() == 1 and not getattr(index.model(), "selecting", False):
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            painter.setPen(QPen(paint(MINT if hovered else MUTED), 1.7))
+            end = rect.right() - 9
+            painter.drawLine(end - 4, y - 4, end, y)
+            painter.drawLine(end, y, end - 4, y + 4)
+            w -= 11
         if index.column() == 0 and (mark := index.data(Qt.ItemDataRole.CheckStateRole)) is not None:
             painter.setRenderHint(painter.RenderHint.Antialiasing)
             checked = mark == Qt.CheckState.Checked
@@ -343,6 +359,13 @@ class Table(QTableView):
             self.setColumnWidth(1, max(175, min(480, int(width * .35))))
             self.setColumnWidth(2, 133 if width > 850 else 104)
             self.setColumnWidth(3, 115 if width > 850 else 96)
+
+    def mouseMoveEvent(self, event):
+        index = self.indexAt(event.position().toPoint())
+        link = (index.isValid() and index.column() == 1 and self.records.record_at(index.row()) is not None
+                and not getattr(self.records, "selecting", False))
+        self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if link else Qt.CursorShape.ArrowCursor)
+        super().mouseMoveEvent(event)
 
     def hit(self, index):
         if index.isValid() and (record := self.records.record_at(index.row())):

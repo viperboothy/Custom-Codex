@@ -1,4 +1,4 @@
-Custom Codex 4.0.0  |  Prerelease 1
+Custom Codex 4.0.0  |  Prerelease 2
 
 Test in a separate OS account with a disposable project. Keep the
 installed application intact. Opening a separate folder as your usual
@@ -17,6 +17,13 @@ These are unsigned preview builds. Your OS or administrator may restrict
 opening unsigned software. No administrative access is required by the launcher.
 
 New in 4.0.0
+  • Click Status in Queue or Progress in Projects to open the
+    relevant review, check, hold, live output or request. In Chat
+    use the arrow beside a linked conversation. No work starts.
+  • In Projects choose Archive tasks. Select completed tasks and
+    check the new percentage before confirming. A new cycle starts
+    at 0% when all current tasks have been archived. Restore from
+    Task archive or the Queue view menu. Results and chats stay local.
   • Right-click a task, block, project, chat or roadmap item for
     its actions. Shift+F10 opens the focused row's menu. Right-click
     an empty area in the main window for Go to and Settings.
